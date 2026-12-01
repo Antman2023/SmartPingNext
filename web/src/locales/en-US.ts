@@ -169,9 +169,12 @@ export default {
     title: 'Check Tools',
     subtitle: 'Run ad-hoc diagnostics from multiple probe nodes in parallel.',
     check: 'Check',
+    stopCheck: 'Stop check',
     toolType: 'Check type',
     toggleProbe: 'Select probe node {name}',
+    toggleAllProbes: 'Select all probe nodes',
     enterTarget: 'Enter target address',
+    resultTarget: 'Results for {target}',
     resolvedIP: 'Resolved IP',
     sent: 'Sent',
     received: 'Received',
@@ -184,6 +187,7 @@ export default {
     succeeded: 'Completed',
     failed: 'Failed',
     notRun: 'Not Run',
+    canceled: 'Canceled',
     noProbeNodes: 'No probe nodes are available in the current configuration'
   },
   // Alerts page

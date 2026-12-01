@@ -167,9 +167,12 @@ export default {
     title: '检测工具',
     subtitle: '从多个探测节点并行执行即时网络检测。',
     check: '检测',
+    stopCheck: '停止检测',
     toolType: '检测类型',
     toggleProbe: '选择探测节点 {name}',
+    toggleAllProbes: '选择全部探测节点',
     enterTarget: '输入目标地址',
+    resultTarget: '目标 {target} 的检测结果',
     resolvedIP: '解析IP',
     sent: '发送',
     received: '接收',
@@ -182,6 +185,7 @@ export default {
     succeeded: '完成',
     failed: '失败',
     notRun: '未检测',
+    canceled: '已停止',
     noProbeNodes: '当前配置中没有可用的探测节点'
   },
   // 报警记录页面

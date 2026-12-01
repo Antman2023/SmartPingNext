@@ -59,12 +59,16 @@
           </el-select>
           <el-input
             v-model="target"
+            :aria-label="$t('tools.enterTarget')"
             :placeholder="$t('tools.enterTarget')"
             @keyup.enter="runCheck"
           />
-          <el-button type="primary" :loading="checking" :disabled="configLoading" @click="runCheck">
-            {{ $t('tools.check') }}
-          </el-button>
+          <div class="tools-view__run-actions">
+            <el-button type="primary" :loading="checking" :disabled="configLoading" @click="runCheck">
+              {{ $t('tools.check') }}
+            </el-button>
+            <el-button :disabled="!checking" @click="cancelCheck">{{ $t('tools.stopCheck') }}</el-button>
+          </div>
         </div>
       </section>
 
@@ -72,7 +76,10 @@
         <div class="surface-panel__header">
           <div>
             <h2 class="surface-panel__title">{{ $t('tools.title') }}</h2>
-            <p class="surface-panel__description">{{ results.length }} {{ $t('common.probes') }}</p>
+            <p v-if="runTarget" class="surface-panel__description">
+              {{ $t('tools.resultTarget', { target: runTarget }) }}
+            </p>
+            <p v-else class="surface-panel__description">{{ results.length }} {{ $t('common.probes') }}</p>
           </div>
         </div>
 
@@ -86,9 +93,19 @@
             @sort-change="updateSort"
           >
             <el-table-column width="54" align="center">
+              <template #header>
+                <el-checkbox
+                  :model-value="allProbesChecked"
+                  :indeterminate="someProbesChecked"
+                  :disabled="checking || configLoading || !results.length"
+                  :aria-label="$t('tools.toggleAllProbes')"
+                  @change="setAllProbesChecked"
+                />
+              </template>
               <template #default="{ row }">
                 <el-checkbox
                   v-model="row.checked"
+                  :disabled="checking || configLoading"
                   :aria-label="$t('tools.toggleProbe', { name: row.name })"
                 />
               </template>
@@ -160,7 +177,7 @@
                   <span>{{ $t('tools.succeeded') }}</span>
                 </span>
                 <span v-else class="tools-view__status tools-view__status--muted">
-                  {{ $t('tools.notRun') }}
+                  {{ row.canceled ? $t('tools.canceled') : $t('tools.notRun') }}
                 </span>
               </template>
             </el-table-column>
@@ -204,6 +221,7 @@ interface ResultRow {
   port: number
   checked: boolean
   loading: boolean
+  canceled: boolean
   result: ToolsResult | null
   error: string | null
 }
@@ -216,6 +234,7 @@ const { t } = useI18n()
 const config = ref<Config | null>(null)
 const toolType = ref('ping')
 const target = ref('')
+const runTarget = ref('')
 const checking = ref(false)
 const results = ref<ResultRow[]>([])
 const sort = ref<{ prop: SortMetric; order: SortOrder } | null>(defaultSort)
@@ -253,7 +272,10 @@ const sortedResults = computed(() => {
   })
 })
 
-const checkedCount = computed(() => results.value.filter((row) => row.checked).length)
+const checkedRows = computed(() => results.value.filter((row) => row.checked))
+const checkedCount = computed(() => checkedRows.value.length)
+const allProbesChecked = computed(() => checkedCount.value > 0 && checkedCount.value === results.value.length)
+const someProbesChecked = computed(() => checkedCount.value > 0 && !allProbesChecked.value)
 const successCount = computed(
   () => results.value.filter((row) => row.result?.status === 'true').length
 )
@@ -262,16 +284,36 @@ const errorCount = computed(
 )
 const lastRunLabel = computed(() => (lastRunAt.value ? formatTime(lastRunAt.value) : ''))
 
+const setAllProbesChecked = (checked: string | number | boolean) => {
+  if (typeof checked !== 'boolean' || isUnmounted || configLoading.value || checking.value) return
+  for (const row of results.value) {
+    row.checked = checked
+  }
+}
+
+const cancelCheck = () => {
+  const controller = checkAbortController
+  if (!controller || isUnmounted) return
+
+  checkAbortController = null
+  checkRequestId++
+  for (const row of results.value) {
+    if (row.loading) {
+      row.loading = false
+      row.canceled = true
+    }
+  }
+  lastRunAt.value = new Date()
+  checking.value = false
+  controller.abort()
+}
+
 const loadConfig = async () => {
   if (isUnmounted) {
     return
   }
   configAbortController?.abort()
-  checkAbortController?.abort()
-  checkAbortController = null
-  checkRequestId++
-  checking.value = false
-  results.value.forEach((row) => (row.loading = false))
+  cancelCheck()
   const controller = new AbortController()
   configAbortController = controller
   const requestId = ++configRequestId
@@ -284,6 +326,7 @@ const loadConfig = async () => {
     }
     config.value = cfg
     target.value = cfg.Addr
+    runTarget.value = ''
     lastRunAt.value = null
 
     results.value = Object.values(cfg.Network)
@@ -294,6 +337,7 @@ const loadConfig = async () => {
         port: cfg.Port,
         checked: true,
         loading: false,
+        canceled: false,
         result: null,
         error: null
       }))
@@ -359,8 +403,8 @@ const runCheck = async () => {
     return
   }
 
-  const checkedRows = results.value.filter((row) => row.checked)
-  if (checkedRows.length === 0) {
+  const selected = checkedRows.value
+  if (selected.length === 0) {
     ElMessage.warning(t('tools.selectProbe'))
     return
   }
@@ -369,16 +413,18 @@ const runCheck = async () => {
   const controller = new AbortController()
   checkAbortController = controller
   target.value = normalizedTarget
+  runTarget.value = normalizedTarget
   checking.value = true
   results.value.forEach((row) => {
     row.loading = row.checked
+    row.canceled = false
     row.result = null
     row.error = null
   })
 
   try {
     await mapWithConcurrency(
-      checkedRows,
+      selected,
       CHECK_CONCURRENCY,
       async (row) => {
         try {
@@ -450,6 +496,15 @@ onUnmounted(() => {
   width: 100%;
 }
 
+.tools-view__run-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.tools-view__run-actions :deep(.el-button + .el-button) {
+  margin-left: 0;
+}
+
 .tools-view__delay {
   color: var(--color-text-regular);
 }
@@ -482,6 +537,10 @@ onUnmounted(() => {
 @media (max-width: 900px) {
   .tools-view__search {
     grid-template-columns: 1fr;
+  }
+
+  .tools-view__run-actions :deep(.el-button) {
+    flex: 1;
   }
 }
 </style>
