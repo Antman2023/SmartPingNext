@@ -24,7 +24,7 @@
 - Forward PING and reverse PING charting
 - Mutual PING topology between nodes, customizable latency/loss alert thresholds (with sound), plus MTR checks on alert
 - Nationwide latency map (Telecom / Unicom / Mobile lines per province)
-- Built-in multi-node diagnostics, sorted by average latency by default, with sortable average latency and packet loss columns
+- Built-in multi-node diagnostics with bulk probe selection, cancellation, and results sortable by average latency or packet loss
 - Node editing (modify name and IP address with automatic reference syncing)
 - Search for targets by name or IP and select all or invert the current results in Ping and topology settings
 - Configuration import/export

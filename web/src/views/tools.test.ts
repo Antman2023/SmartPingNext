@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { setImmediate } from 'node:timers/promises'
 import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 import * as vue from 'vue'
@@ -19,6 +20,7 @@ interface TestResultRow {
   name: string
   checked: boolean
   loading: boolean
+  canceled: boolean
   result: ToolsResult | null
   error: string | null
 }
@@ -30,7 +32,12 @@ interface ToolsSetup {
   checking: vue.Ref<boolean>
   configLoading: vue.Ref<boolean>
   target: vue.Ref<string>
+  runTarget: vue.Ref<string>
   lastRunAt: vue.Ref<Date | null>
+  allProbesChecked: vue.ComputedRef<boolean>
+  someProbesChecked: vue.ComputedRef<boolean>
+  setAllProbesChecked: (checked: boolean) => void
+  cancelCheck: () => void
   runCheck: () => Promise<void>
   loadConfig: () => Promise<void>
 }
@@ -121,12 +128,89 @@ test('tools configuration reload resets the previous run timestamp', async (t) =
   await view.loadConfig()
   await view.runCheck()
   assert.ok(view.lastRunAt.value)
+  assert.equal(view.runTarget.value, '127.0.0.1')
   await view.loadConfig()
   assert.equal(view.lastRunAt.value, null)
+  assert.equal(view.runTarget.value, '')
   assert.equal(
     view.results.value.some((row) => row.result),
     false
   )
+})
+
+test('bulk probe selection reflects partial selection and keeps the running selection fixed', async (t) => {
+  const { view, runTools } = createView(t)
+  assert.equal(view.allProbesChecked.value, false)
+  await view.loadConfig()
+  assert.equal(view.allProbesChecked.value, true)
+  view.setAllProbesChecked(false)
+  assert.equal(view.allProbesChecked.value, false)
+  assert.equal(view.someProbesChecked.value, false)
+  await view.runCheck()
+  assert.equal(runTools.mock.callCount(), 0)
+  assert.equal(view.runTarget.value, '')
+
+  view.results.value[2]!.checked = true
+  assert.equal(view.someProbesChecked.value, true)
+  const pending = view.runCheck()
+  view.setAllProbesChecked(true)
+  assert.equal(view.someProbesChecked.value, true)
+  await pending
+  assert.equal(runTools.mock.callCount(), 1)
+  assert.equal(runTools.mock.calls[0]!.arguments[0], '192.0.2.3:8899')
+  view.setAllProbesChecked(true)
+  assert.equal(view.allProbesChecked.value, true)
+  assert.equal(view.someProbesChecked.value, false)
+})
+
+test('stopping a check keeps completed results and isolates queued and late work from the next run', async (t) => {
+  const { view, runTools } = createView(t)
+  await view.loadConfig()
+  const sample = await runTools('node', 'target')
+  let releaseOld!: () => void
+  let releaseNext!: () => void
+  const oldGate = new Promise<void>((resolve) => { releaseOld = resolve })
+  const nextGate = new Promise<void>((resolve) => { releaseNext = resolve })
+  t.after(() => { releaseOld(); releaseNext() })
+  runTools.mock.resetCalls()
+  runTools.mock.mockImplementation(async (base, target) => {
+    if (target === 'new.example') {
+      await nextGate
+      return { ...sample, ip: '198.51.100.2' }
+    }
+    if (base === '192.0.2.1:8899') return sample
+    await oldGate
+    throw new Error('late failure')
+  })
+  view.target.value = '  old.example '
+  const oldRun = view.runCheck()
+  await setImmediate()
+  assert.equal(runTools.mock.callCount(), 5)
+  assert.ok(view.results.value[0]!.result)
+  view.target.value = 'new.example'
+  assert.equal(view.runTarget.value, 'old.example')
+
+  view.cancelCheck()
+  assert.equal(view.checking.value, false)
+  assert.ok(view.lastRunAt.value)
+  assert.ok(runTools.mock.calls.every((call) => call.arguments[2]?.aborted))
+  assert.equal(view.results.value[0]!.result?.ip, sample.ip)
+  assert.equal(view.results.value[0]!.canceled, false)
+  assert.ok(view.results.value.slice(1).every((row) => row.canceled && !row.loading && !row.error))
+
+  view.setAllProbesChecked(false)
+  view.results.value[5]!.checked = true
+  const nextRun = view.runCheck()
+  releaseOld()
+  await oldRun
+  assert.equal(view.checking.value, true)
+  assert.equal(view.runTarget.value, 'new.example')
+  assert.equal(runTools.mock.calls.filter((call) => call.arguments[1] === 'old.example').length, 5)
+  assert.ok(view.results.value.every((row) => !row.canceled && !row.error && !row.result))
+  releaseNext()
+  await nextRun
+  assert.equal(view.checking.value, false)
+  assert.equal(view.results.value[5]!.result?.ip, '198.51.100.2')
 })
 
 test('tools sorts measured metrics numerically and keeps unavailable values last in both directions', async (t) => {
