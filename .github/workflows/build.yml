@@ -138,10 +138,10 @@ jobs:
             arch: amd64
             runner: windows-latest
             ext: ".exe"
-          # macOS arm64
+          # Go cross-compiles the pure-Go macOS binary on Linux.
           - os: darwin
             arch: arm64
-            runner: macos-latest
+            runner: ubuntu-latest
             ext: ""
 
     steps:
@@ -181,19 +181,7 @@ jobs:
           fi
           echo "version=$VERSION" >> $GITHUB_OUTPUT
 
-      - name: Build backend (Linux)
-        if: matrix.os == 'linux'
-        env:
-          GOOS: linux
-          GOARCH: ${{ matrix.goarch || matrix.arch }}
-          GOARM: ${{ matrix.goarm || '' }}
-          CGO_ENABLED: 0
-        run: |
-          go mod download
-          go build -ldflags="-s -w -X main.Version=${{ steps.version.outputs.version }}" -o smartping${{ matrix.ext }} src/smartping.go
-
-      - name: Build backend (Windows/macOS)
-        if: matrix.os != 'linux'
+      - name: Build backend
         env:
           GOOS: ${{ matrix.os }}
           GOARCH: ${{ matrix.goarch || matrix.arch }}
@@ -224,6 +212,7 @@ jobs:
         with:
           name: smartping-${{ matrix.os }}-${{ matrix.arch }}
           path: smartping-${{ matrix.os }}-${{ matrix.arch }}.*
+          if-no-files-found: error
 
   docker:
     name: Build Docker Image
@@ -306,9 +295,17 @@ jobs:
           merge-multiple: false
 
       - name: Prepare release files
+        shell: bash
         run: |
           mkdir -p release-files
-          find artifacts -type f \( -name "*.tar.gz" -o -name "*.zip" \) -exec cp {} release-files/ \;
+          for archive in smartping-{linux-amd64,linux-arm64,linux-armv7,darwin-arm64}.tar.gz smartping-windows-amd64.zip; do
+            artifact_path="artifacts/${archive%%.*}/$archive"
+            if [[ ! -s "$artifact_path" ]]; then
+              echo "::error::Missing or empty release archive: $archive"
+              exit 1
+            fi
+            cp "$artifact_path" release-files/
+          done
           ls -la release-files/
 
       - name: Generate changelog
