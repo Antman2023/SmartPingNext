@@ -135,6 +135,8 @@ New node and province drafts belong to the configuration collection present when
 
 Forward and reverse monitors retain the last successfully loaded curves for the same query when refresh fails and show the failure status. Detail views clear previous curves when the target, relative time range, or valid custom time range changes, keeping data from different queries separate.
 
+Forward and reverse monitors load charts on the current page first. Paging or searching reprioritizes queued requests. In-flight requests can finish, and the refresh still covers every node.
+
 Closed monitoring detail dialogs reject delayed queries. Leaving the page cancels active requests and refresh timers, and prevents late callbacks from reloading configuration, lists, or details. Reopening a dialog allows queries normally.
 
 Historical Ping queries reuse ordered minute timelines to locate samples, reducing index memory for long ranges. Missing samples remain `-`, and measured zero latency and 100% loss retain their values. Non-monotonic timelines, such as those spanning a clock rollback, retain the original map-based lookup behavior.
