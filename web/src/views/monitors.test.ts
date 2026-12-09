@@ -12,9 +12,11 @@ import { isValidTimeRange, normalizeTimeRangeHours } from '../utils/timeRange.js
 import { resolveRefreshInterval } from '../utils/refreshInterval.js'
 import type { PingLogData } from '../types/index.js'
 import { isPingLogData } from '../utils/pingData.js'
+import { useMonitorTargetList } from '../composables/useMonitorTargetList.js'
 
 interface Target {
   name: string
+  addr: string
   fromName: string
   targetIp: string
   loading: boolean
@@ -32,6 +34,10 @@ interface MonitorSetup {
   detailAutoRefresh: vue.Ref<boolean>
   pingTargets?: vue.Ref<Target[]>
   reverseTargets?: vue.Ref<Target[]>
+  targetQuery: vue.Ref<string>
+  targetMatchCount: vue.ComputedRef<number>
+  visibleTargets: vue.ComputedRef<Target[]>
+  currentPage: vue.WritableComputedRef<number>
   loadedTargets: vue.ComputedRef<number>
   failedTargets: vue.ComputedRef<number>
   isRefreshing: vue.Ref<boolean>
@@ -112,6 +118,8 @@ for (const name of ['DashboardView', 'ReverseView']) {
       '@element-plus/icons-vue': {},
       '@/plugins/elementPlusMonitorStyles': {},
       '@/components/common/MonitorRefreshControl.vue': {},
+      '@/components/common/MonitorTargetToolbar.vue': {},
+      '@/composables/useMonitorTargetList': { useMonitorTargetList },
       '@/components/charts/PingMiniChart.vue': {},
       '@/api': {
         isRequestCanceled: (error: unknown) =>
@@ -156,6 +164,7 @@ for (const name of ['DashboardView', 'ReverseView']) {
     const targets = (view.pingTargets || view.reverseTargets)!
     targets.value = Array.from({ length: 6 }, (_, index) => ({
       name: '本机',
+      addr: `192.0.2.${index + 1}`,
       fromName: '本机',
       targetIp: `192.0.2.${index + 1}`,
       fromAddr: `192.0.2.${index + 1}`,
@@ -168,8 +177,8 @@ for (const name of ['DashboardView', 'ReverseView']) {
       advanceTime: (ms: number) => { now += ms } }
   }
 
-  test(`${name}: manual refresh waits through configuration loading and its first chart query`, async (t) => {
-    const { view, fetchConfig, getPing } = createView(t)
+  test(`${name}: details are available during the first chart batch without duplicating a refresh`, async (t) => {
+    const { view, targets, fetchConfig, getPing } = createView(t)
     view.configLoading.value = true
     await view.refreshMonitor()
     assert.equal(fetchConfig.mock.callCount(), 0, 'initial loading must not be restarted')
@@ -186,7 +195,7 @@ for (const name of ['DashboardView', 'ReverseView']) {
         '192.0.2.2': { Name: 'remote', Addr: '192.0.2.2', Smartping: true, Ping: ['127.0.0.2'] }
       } }
     })
-    getPing.mock.mockImplementation(async () => { await pingGate; return sample })
+    getPing.mock.mockImplementationOnce(async () => { await pingGate; return sample })
     const pending = view.loadConfig()
     try {
       await view.refreshMonitor()
@@ -194,7 +203,8 @@ for (const name of ['DashboardView', 'ReverseView']) {
       releaseConfig()
       await setImmediate()
       assert.equal(getPing.mock.callCount(), 1)
-      assert.equal(view.configLoading.value, true)
+      assert.equal(view.configLoading.value, false)
+      assert.equal(view.isRefreshing.value, true)
       const args = getPing.mock.calls[0]!.arguments
       const signal = args.at(-1) as AbortSignal
       await view.refreshMonitor()
@@ -202,14 +212,62 @@ for (const name of ['DashboardView', 'ReverseView']) {
       assert.equal(signal.aborted, false)
       if (name === 'ReverseView') assert.equal(args[0], 'http://192.0.2.2:9000')
       else assert.equal(args[0], '192.0.2.2')
+      await view.showDetail(targets.value[0]!)
+      assert.equal(view.detailVisible.value, true)
+      assert.deepEqual(view.detailData.value, sample)
+      assert.equal(getPing.mock.callCount(), 2)
+      assert.equal(signal.aborted, false)
     } finally {
       releaseConfig()
       releasePing()
       await pending
     }
     await view.refreshMonitor()
-    assert.equal(getPing.mock.callCount(), 2)
+    assert.equal(getPing.mock.callCount(), 3)
     assert.equal(view.configLoading.value, false)
+  })
+
+  test(`${name}: pagination limits rendered targets and search preserves complete refreshes`, async (t) => {
+    const { view, targets, getPing, locale } = createView(t)
+    const example = targets.value[0]!
+    targets.value = Array.from({ length: 37 }, (_, i) => {
+      const address = `192.0.2.${i + 1}`
+      const node = i === 36 ? '本机' : `Probe ${i + 1}`
+      return { ...example, addr: address, fromAddr: address, name: node, fromName: node }
+    })
+    assert.equal(view.targetMatchCount.value, 37)
+    assert.equal(view.visibleTargets.value.length, 12)
+    view.currentPage.value = 4
+    assert.equal(view.visibleTargets.value[0], targets.value[36])
+    assert.equal(view.visibleTargets.value.length, 1)
+
+    view.targetQuery.value = '  PrObE '
+    assert.equal(view.currentPage.value, 1)
+    assert.equal(view.targetMatchCount.value, 36)
+    view.currentPage.value = 2
+    await view.loadAllCharts()
+    assert.equal(getPing.mock.callCount(), 37)
+    assert.equal(view.loadedTargets.value, 37)
+    assert.equal(view.currentPage.value, 2)
+    assert.equal(view.visibleTargets.value[0], targets.value[12])
+
+    view.targetQuery.value = '192.0.2.37'
+    assert.equal(view.currentPage.value, 1)
+    assert.equal(view.visibleTargets.value[0], targets.value[36])
+    view.targetQuery.value = 'local'
+    assert.equal(view.targetMatchCount.value, 0)
+    locale.value = 'en'
+    assert.equal(view.targetMatchCount.value, 1)
+    assert.equal(view.visibleTargets.value[0], targets.value[36])
+
+    view.targetQuery.value = '本机'
+    assert.equal(view.targetMatchCount.value, 1)
+    view.targetQuery.value = 'probe'
+    view.currentPage.value = 3
+    targets.value = targets.value.slice(10)
+    assert.equal(view.targetQuery.value, 'probe')
+    assert.equal(view.currentPage.value, 1)
+    assert.equal(view.visibleTargets.value[0], targets.value[0])
   })
 
   test(`${name}: source callbacks reject loading, replaced and unmounted targets without closing detail`, async (t) => {

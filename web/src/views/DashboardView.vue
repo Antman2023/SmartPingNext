@@ -72,45 +72,57 @@
             <span>{{ $t('common.noMonitorTargets') }}</span>
           </div>
 
-          <div v-else class="monitor-grid">
-            <article
-              v-for="target in pingTargets"
-              :key="target.addr"
-              class="monitor-tile dashboard-view__tile"
-              role="button"
-              :tabindex="configLoading ? -1 : 0"
-              :aria-disabled="configLoading"
-              @click="showDetail(target)"
-              @keydown.enter.prevent="showDetail(target)"
-              @keydown.space.prevent="showDetail(target)"
-            >
-              <div class="monitor-tile__header">
-                <div>
-                  <span class="monitor-tile__eyebrow">{{
-                    displayName(config?.Name || 'SmartPingNext')
-                  }}</span>
-                  <h3 class="monitor-tile__title">{{ displayName(target.name) }}</h3>
+          <template v-else>
+            <MonitorTargetToolbar
+              v-model:query="targetQuery"
+              v-model:page="currentPage"
+              :page-size="pageSize"
+              :total="targetMatchCount"
+              :disabled="configLoading"
+            />
+            <div v-if="!targetMatchCount" class="empty-state" role="status">
+              <span>{{ $t('common.noMatchingMonitorTargets') }}</span>
+            </div>
+            <div v-else class="monitor-grid">
+              <article
+                v-for="target in visibleTargets"
+                :key="target.addr"
+                class="monitor-tile dashboard-view__tile"
+                role="button"
+                :tabindex="configLoading ? -1 : 0"
+                :aria-disabled="configLoading"
+                @click="showDetail(target)"
+                @keydown.enter.prevent="showDetail(target)"
+                @keydown.space.prevent="showDetail(target)"
+              >
+                <div class="monitor-tile__header">
+                  <div>
+                    <span class="monitor-tile__eyebrow">{{
+                      displayName(config?.Name || 'SmartPingNext')
+                    }}</span>
+                    <h3 class="monitor-tile__title">{{ displayName(target.name) }}</h3>
+                  </div>
+                  <span class="status-chip monitor-tile__status" :class="getStatusClass(target)">
+                    {{ getStatusText(target) }}
+                  </span>
                 </div>
-                <span class="status-chip monitor-tile__status" :class="getStatusClass(target)">
-                  {{ getStatusText(target) }}
-                </span>
-              </div>
 
-              <div class="monitor-tile__body">
-                <PingMiniChart v-if="target.chartData" :data="target.chartData" :height="138" />
-                <div v-else-if="target.loading" class="dashboard-view__state">
-                  <el-icon class="is-loading"><Loading /></el-icon>
+                <div class="monitor-tile__body">
+                  <PingMiniChart v-if="target.chartData" :data="target.chartData" :height="138" />
+                  <div v-else-if="target.loading" class="dashboard-view__state">
+                    <el-icon class="is-loading"><Loading /></el-icon>
+                  </div>
+                  <div v-else class="dashboard-view__state dashboard-view__state--danger">
+                    <el-icon><Warning /></el-icon>
+                    <span>{{ $t('common.loadFailed') }}</span>
+                  </div>
                 </div>
-                <div v-else class="dashboard-view__state dashboard-view__state--danger">
-                  <el-icon><Warning /></el-icon>
-                  <span>{{ $t('common.loadFailed') }}</span>
-                </div>
-              </div>
-              <span class="sr-only">{{
-                $t('dashboard.openDetail', { name: displayName(target.name) })
-              }}</span>
-            </article>
-          </div>
+                <span class="sr-only">{{
+                  $t('dashboard.openDetail', { name: displayName(target.name) })
+                }}</span>
+              </article>
+            </div>
+          </template>
         </section>
       </div>
 
@@ -223,6 +235,8 @@ import { ElDatePicker, ElDialog, ElMessage, ElSwitch } from 'element-plus'
 import { InfoFilled, Loading, Warning } from '@element-plus/icons-vue'
 import '@/plugins/elementPlusMonitorStyles'
 import MonitorRefreshControl from '@/components/common/MonitorRefreshControl.vue'
+import MonitorTargetToolbar from '@/components/common/MonitorTargetToolbar.vue'
+import { useMonitorTargetList } from '@/composables/useMonitorTargetList'
 import { isRequestCanceled } from '@/api'
 import { fetchConfig, fetchProxyConfig } from '@/api/config'
 import { getPingData, getProxyPingData } from '@/api/ping'
@@ -251,6 +265,9 @@ const agents = ref<Array<{ name: string; addr: string; loading: boolean }>>([])
 const currentAgent = ref('')
 const currentBaseUrl = ref('')
 const pingTargets = ref<PingTarget[]>([])
+const { targetQuery, targetMatchCount, currentPage, visibleTargets, pageSize } = useMonitorTargetList(
+  pingTargets, (target) => target.name, (target) => target.addr, displayName
+)
 
 const detailVisible = ref(false)
 const detailTargetName = ref('')
@@ -368,6 +385,7 @@ const loadConfig = async (proxyUrl?: string) => {
       }
     })
 
+    configLoading.value = false
     await loadAllCharts()
   } catch (error) {
     if (isRequestCanceled(error) || isUnmounted || requestId !== configRequestId) {
@@ -577,7 +595,7 @@ const refreshChartsIfVisible = () => {
 }
 
 const refreshMonitor = () => {
-  if (isUnmounted || configLoading.value) return
+  if (isUnmounted || configLoading.value || isRefreshing.value) return
   if (config.value) {
     return loadAllCharts()
   }

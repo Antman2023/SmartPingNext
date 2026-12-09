@@ -21,7 +21,7 @@
 
 ## Features
 
-- Forward PING and reverse PING charting
+- Forward and reverse Ping charts with node name or IP search and pagination
 - Mutual PING topology between nodes, customizable latency/loss alert thresholds (with sound), plus MTR checks on alert
 - Nationwide latency map (Telecom / Unicom / Mobile lines per province)
 - Built-in multi-node diagnostics with bulk probe selection, cancellation, and results sortable by average latency or packet loss
