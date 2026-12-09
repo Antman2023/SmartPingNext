@@ -7,7 +7,7 @@ import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 import * as vue from 'vue'
 import { compileScript, parse } from 'vue/compiler-sfc'
-import { mapWithConcurrency } from '../utils/concurrency.js'
+import { loadMonitorCharts } from '../utils/monitorCharts.js'
 import { isValidTimeRange, normalizeTimeRangeHours } from '../utils/timeRange.js'
 import { resolveRefreshInterval } from '../utils/refreshInterval.js'
 import type { PingLogData } from '../types/index.js'
@@ -129,7 +129,7 @@ for (const name of ['DashboardView', 'ReverseView']) {
         fetchConfig, fetchProxyConfig: fetchConfig
       },
       '@/api/ping': pingApi,
-      '@/utils/concurrency': { mapWithConcurrency },
+      '@/utils/monitorCharts': { loadMonitorCharts },
       '@/utils/timeRange': { isValidTimeRange, normalizeTimeRangeHours },
       '@/utils/refreshInterval': { resolveRefreshInterval },
       '@/utils/preloadAsync': { preloadAsync },
@@ -268,6 +268,60 @@ for (const name of ['DashboardView', 'ReverseView']) {
     assert.equal(view.targetQuery.value, 'probe')
     assert.equal(view.currentPage.value, 1)
     assert.equal(view.visibleTargets.value[0], targets.value[0])
+  })
+
+  test(`${name}: chart dispatch prioritizes the live page and search without restarting requests`, async (t) => {
+    const { view, targets, getPing } = createView(t)
+    const addresses = Array.from({ length: 37 }, (_, i) => `192.0.2.${i + 1}`)
+    const example = targets.value[0]!
+    targets.value = addresses.map((addr) => ({ ...example, addr, fromAddr: addr, targetIp: addr }))
+    const dispatched: string[] = []
+    const releases = new Map<string, () => void>()
+    let finishBatch!: () => void
+    const batchGate = new Promise<void>((resolve) => { finishBatch = resolve })
+    getPing.mock.mockImplementation(async (requestTarget) => {
+      const endpoint = String(requestTarget)
+      const address = name === 'ReverseView' ? new URL(endpoint).hostname : endpoint
+      dispatched.push(address)
+      const chartGate = new Promise<void>((resolve) => { releases.set(address, resolve) })
+      await Promise.race([chartGate, batchGate])
+      return sample
+    })
+
+    view.currentPage.value = 2
+    const batch = view.loadAllCharts()
+    const workers = name === 'ReverseView' ? 4 : 3
+    const signal = getPing.mock.calls[0]!.arguments.at(-1) as AbortSignal
+    try {
+      assert.deepEqual(dispatched, addresses.slice(12, 12 + workers))
+      view.currentPage.value = 3
+      assert.equal(dispatched.length, workers)
+      releases.get(addresses[12]!)!()
+      await setImmediate()
+      assert.equal(dispatched.length, workers + 1)
+      assert.equal(dispatched.at(-1), addresses[24])
+
+      view.targetQuery.value = addresses[36]!
+      releases.get(addresses[24]!)!()
+      await setImmediate()
+      assert.equal(dispatched.length, workers + 2)
+      assert.equal(dispatched.at(-1), addresses[36])
+
+      view.targetQuery.value = 'no-match'
+      releases.get(addresses[36]!)!()
+      await setImmediate()
+      assert.equal(dispatched.length, workers + 3)
+      assert.equal(dispatched.at(-1), addresses[0])
+      assert.equal(signal.aborted, false)
+    } finally {
+      finishBatch()
+      await batch
+    }
+
+    assert.equal(dispatched.length, addresses.length)
+    assert.deepEqual([...dispatched].sort(), [...addresses].sort())
+    assert.equal(view.loadedTargets.value, addresses.length)
+    assert.equal(view.isRefreshing.value, false)
   })
 
   test(`${name}: source callbacks reject loading, replaced and unmounted targets without closing detail`, async (t) => {

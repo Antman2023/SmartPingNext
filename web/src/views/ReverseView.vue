@@ -242,7 +242,7 @@ import { fetchConfig, fetchProxyConfig } from '@/api/config'
 import { getProxyPingData } from '@/api/ping'
 import { preloadAsync } from '@/utils/preloadAsync'
 import { displayName, formatDateTime, formatTime } from '@/utils/format'
-import { mapWithConcurrency } from '@/utils/concurrency'
+import { loadMonitorCharts } from '@/utils/monitorCharts'
 import { isValidTimeRange, normalizeTimeRangeHours } from '@/utils/timeRange'
 import { resolveRefreshInterval } from '@/utils/refreshInterval'
 import type { Config, PingLogData } from '@/types'
@@ -416,8 +416,13 @@ const loadAllCharts = async () => {
   targets.forEach((target) => (target.loading = true))
   isRefreshing.value = true
   try {
-    await mapWithConcurrency(targets, 4,
-      (target) => loadChartData(target, requestId, controller.signal), controller.signal)
+    await loadMonitorCharts(
+      targets,
+      4,
+      () => visibleTargets.value,
+      (target) => loadChartData(target, requestId, controller.signal),
+      controller.signal
+    )
   } catch (error) {
     if (!isRequestCanceled(error)) throw error
   } finally {
