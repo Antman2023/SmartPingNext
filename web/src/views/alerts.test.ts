@@ -16,6 +16,9 @@ const compiled = ts.transpileModule(compileScript(descriptor, { id: 'alerts-test
 }).outputText
 
 interface AlertsSetup {
+  alertQuery: vue.Ref<string>
+  currentPage: vue.Ref<number>
+  visibleAlerts: vue.ComputedRef<AlertLog[]>
   showMtr: (row: AlertLog) => void
   mtrData: vue.Ref<MtrResult[]>
   mtrVisible: vue.Ref<boolean>
@@ -686,4 +689,51 @@ test('alert unmount cancels config reload and ignores its late success or failur
     assert.equal(view.alertsLoadError.value, false)
     assert.equal(showError.mock.callCount(), 0)
   }
+})
+
+test('alert search matches both endpoints across pages without fetching again', async (t) => {
+  const { view, getAlerts } = createView(t)
+  const logs = Array.from({ length: 41 }, (_, i) => alertLog('192.0.2.' + i))
+  Object.assign(logs[40]!, {
+    Fromname: 'Edge North', Targetname: 'Gateway', Targetip: '2001:DB8::99'
+  })
+  getAlerts.mock.mockImplementation(async (url) => ({
+    dates: [], logs: url.includes('192.0.2.1') ? logs : []
+  }))
+  await view.loadConfig()
+  assert.equal(view.visibleAlerts.value.length, 20)
+  view.currentPage.value = 3
+  assert.equal(view.visibleAlerts.value.length, 1)
+  for (const query of [' NORTH ', 'gateWAY', '192.0.2.40', 'db8::99']) {
+    view.alertQuery.value = query
+    assert.equal(view.currentPage.value, 1)
+    assert.equal(view.visibleAlerts.value.length, 1)
+    assert.equal(view.visibleAlerts.value[0], view.alerts.value[40])
+  }
+  view.alertQuery.value = 'missing'
+  assert.equal(view.visibleAlerts.value.length, 0)
+  view.alertQuery.value = ''
+  assert.equal(view.visibleAlerts.value.length, 20)
+  assert.equal(view.alerts.value.length, 41)
+  assert.equal(getAlerts.mock.callCount(), 2)
+})
+
+test('alert refresh preserves valid pages, clamps shrinking results and resets on date change', async (t) => {
+  const { view, getAlerts } = createView(t)
+  const logs = Array.from({ length: 41 }, (_, i) => alertLog('source-' + i))
+  getAlerts.mock.mockImplementation(async (url) => ({
+    dates: ['2026-09-06'], logs: url.includes('192.0.2.1') ? logs.slice() : []
+  }))
+  await view.loadConfig()
+  view.alertQuery.value = 'source'
+  view.currentPage.value = 3
+  await view.retryAlerts()
+  assert.equal(view.currentPage.value, 3)
+  logs.length = 23
+  await view.retryAlerts()
+  assert.equal(view.currentPage.value, 2)
+  assert.equal(view.visibleAlerts.value.length, 3)
+  await view.loadAlertsByDate('2026-09-06')
+  assert.equal(view.currentPage.value, 1)
+  assert.equal(view.alertQuery.value, 'source')
 })

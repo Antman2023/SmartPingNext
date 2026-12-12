@@ -81,9 +81,30 @@
             <div>
               <h2 class="surface-panel__title">{{ $t('alerts.alertHistory') }}</h2>
               <p class="surface-panel__description">
+                <span v-if="searchTerm">{{ matchingAlerts.length }} / </span>
                 {{ alerts.length }} {{ $t('common.records') }}
               </p>
             </div>
+          </div>
+
+          <div class="alerts-view__toolbar">
+            <el-input
+              v-model="alertQuery"
+              :aria-label="$t('alerts.search')"
+              :placeholder="$t('alerts.search')"
+              clearable
+            />
+            <nav v-if="matchingAlerts.length > pageSize" :aria-label="$t('alerts.pages')">
+              <el-pagination
+                v-model:current-page="currentPage"
+                :page-size="pageSize"
+                :total="matchingAlerts.length"
+                :pager-count="5"
+                size="small"
+                layout="prev, pager, next"
+                background
+              />
+            </nav>
           </div>
 
           <div v-if="hasRetainedAlerts" class="alerts-view__refresh-error" role="status">
@@ -96,7 +117,7 @@
           <div class="table-scroll">
             <el-table
               v-loading="configLoading || alertsLoading"
-              :data="alerts"
+              :data="visibleAlerts"
               stripe
               style="width: 100%"
             >
@@ -120,9 +141,11 @@
               <template #empty>
                 <div class="empty-state alerts-view__empty">
                   <span>{{
-                    alertsLoadError ? $t('alerts.loadFailed') : $t('alerts.noRecords')
+                    alerts.length
+                      ? $t('alerts.noMatches')
+                      : alertsLoadError ? $t('alerts.loadFailed') : $t('alerts.noRecords')
                   }}</span>
-                  <el-button v-if="alertsLoadError" size="small" @click="retryAlerts">
+                  <el-button v-if="alertsLoadError && !alerts.length" size="small" @click="retryAlerts">
                     {{ $t('common.retry') }}
                   </el-button>
                 </div>
@@ -226,10 +249,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
-import { ElDialog, ElMessage, ElTable, ElTableColumn } from 'element-plus'
+import { ElDialog, ElInput, ElMessage, ElPagination, ElTable, ElTableColumn } from 'element-plus'
 import { ArrowLeft, Loading, Warning } from '@element-plus/icons-vue'
 import '@/plugins/elementPlusAlertsStyles'
 import RefreshStatus from '@/components/common/RefreshStatus.vue'
@@ -257,7 +280,32 @@ const { t } = useI18n()
 const config = ref<Config | null>(null)
 const dates = ref<string[]>([])
 const selectedDate = ref('')
-const alerts = ref<AlertRecord[]>([])
+const alerts = shallowRef<AlertRecord[]>([])
+const alertQuery = ref('')
+const searchTerm = computed(() => alertQuery.value.trim().toLowerCase())
+const matchingAlerts = computed(() => {
+  const term = searchTerm.value
+  if (!term) return alerts.value
+  return alerts.value.filter((row) =>
+    row.Fromname.toLowerCase().includes(term) ||
+    row.Fromip.toLowerCase().includes(term) ||
+    row.Targetname.toLowerCase().includes(term) ||
+    row.Targetip.toLowerCase().includes(term)
+  )
+})
+const pageSize = 20
+const currentPage = ref(1)
+const visibleAlerts = computed(() => {
+  const start = (currentPage.value - 1) * pageSize
+  return matchingAlerts.value.slice(start, start + pageSize)
+})
+
+watch([searchTerm, selectedDate], () => { currentPage.value = 1 }, { flush: 'sync' })
+watch(matchingAlerts, (rows) => {
+  const lastPage = Math.max(1, Math.ceil(rows.length / pageSize))
+  currentPage.value = Math.min(currentPage.value, lastPage)
+}, { flush: 'sync' })
+
 const nodes = ref<AlertNode[]>([])
 const alertsLoading = ref(false)
 const alertsLoadError = ref(false)
@@ -539,6 +587,19 @@ onUnmounted(() => {
 
 .alerts-view__archive-empty {
   min-height: 120px;
+}
+
+.alerts-view__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+
+  .el-input {
+    flex: 1 1 240px;
+    max-width: 360px;
+  }
 }
 
 .alerts-view__table-panel {
