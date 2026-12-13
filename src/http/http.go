@@ -314,12 +314,12 @@ func resolveToolIPAddr(target string) (*net.IPAddr, error) {
 }
 
 func resolveToolIPAddrContext(ctx context.Context, target string) (*net.IPAddr, error) {
-	ipaddr, err := nettools.ResolveIPv4Context(ctx, target)
+	ipaddr, err := nettools.ResolveIPContext(ctx, target)
 	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return nil, ctxErr
 		}
-		return nil, errors.New("unable to resolve IPv4 destination host")
+		return nil, errors.New("unable to resolve destination host")
 	}
 	return ipaddr, nil
 }

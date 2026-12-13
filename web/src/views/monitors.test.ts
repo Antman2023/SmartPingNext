@@ -1,3 +1,4 @@
+import { nodeEndpoint } from '../utils/nodeEndpoint.js'
 import { preloadAsync } from '../utils/preloadAsync.js'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -133,6 +134,7 @@ for (const name of ['DashboardView', 'ReverseView']) {
       '@/utils/timeRange': { isValidTimeRange, normalizeTimeRangeHours },
       '@/utils/refreshInterval': { resolveRefreshInterval },
       '@/utils/preloadAsync': { preloadAsync },
+      '@/utils/nodeEndpoint': { nodeEndpoint },
       '@/utils/format': {
         displayName: (value: string) => value === '本机' && locale.value === 'en' ? 'Local' : value,
         formatTime: () => '12:00',

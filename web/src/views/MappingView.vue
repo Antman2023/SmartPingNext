@@ -144,6 +144,7 @@
 </template>
 
 <script setup lang="ts">
+import { nodeEndpoint } from '@/utils/nodeEndpoint'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElDatePicker, ElMessage } from 'element-plus'
@@ -351,7 +352,7 @@ const switchAgent = async (agent: { name: string; addr: string; loading: boolean
   agent.loading = true
   currentAgent.value = agent.addr
   currentBaseUrl.value = agent.addr === config.value?.Addr
-    ? '' : `http://${agent.addr}:${config.value?.Port}`
+    ? '' : `http://${nodeEndpoint(agent.addr, config.value.Port)}`
   await loadMappingData()
 }
 

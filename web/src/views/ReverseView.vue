@@ -229,6 +229,7 @@
 </template>
 
 <script setup lang="ts">
+import { nodeEndpoint } from '@/utils/nodeEndpoint'
 import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElDatePicker, ElDialog, ElMessage, ElSwitch } from 'element-plus'
@@ -438,7 +439,7 @@ const loadAllCharts = async () => {
 
 const loadChartData = async (target: ReverseTarget, requestId: number, signal: AbortSignal) => {
   target.loading = true
-  const baseUrl = `http://${target.fromAddr}:${target.fromPort}`
+  const baseUrl = `http://${nodeEndpoint(target.fromAddr, target.fromPort)}`
   const targetIp = target.targetIp
   try {
     const data = await getProxyPingData(baseUrl, targetIp, undefined, undefined, signal)
@@ -465,7 +466,7 @@ const switchAgent = async (agent: { name: string; addr: string; loading: boolean
   if (isUnmounted || configLoading.value || !config.value || !agents.value.includes(agent)) return
   agent.loading = true
   detailVisible.value = false
-  const proxyUrl = `http://${agent.addr}:${config.value?.Port}`
+  const proxyUrl = `http://${nodeEndpoint(agent.addr, config.value.Port)}`
   await loadConfig(proxyUrl)
   agent.loading = false
 }
@@ -495,7 +496,7 @@ const loadDetailData = async () => {
   detailAbortController = null
   const requestId = ++detailRequestId
   const target = currentTarget.value
-  const baseUrl = `http://${target.fromAddr}:${target.fromPort}`
+  const baseUrl = `http://${nodeEndpoint(target.fromAddr, target.fromPort)}`
   if (relativeTimeRangeHours.value !== null) {
     setTimeRange(relativeTimeRangeHours.value, false)
   }

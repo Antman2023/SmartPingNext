@@ -687,9 +687,9 @@ func newAlertTraceTestJob(t *testing.T, target string) (g.Config, alertTraceJob)
 func TestTraceAndStoreAlertWriteFailureRetriesOnlyItsEpisode(t *testing.T) {
 	for _, replaceRule := range []bool{false, true} {
 		t.Run(fmt.Sprint("replaced rule=", replaceRule), func(t *testing.T) {
-			// An IPv6 literal fails IPv4 resolution immediately, avoiding DNS
+			// A malformed host fails resolution immediately, avoiding DNS
 			// and raw sockets while exercising the real trace/store error path.
-			config, job := newAlertTraceTestJob(t, "::1")
+			config, job := newAlertTraceTestJob(t, "invalid host !@")
 			job.Logtime = "2026-10-04 12:00"
 			if replaceRule {
 				config.Network[config.Addr].Topology[0]["Thdloss"] = "10"
@@ -714,7 +714,7 @@ func TestTraceAndStoreAlertWriteFailureRetriesOnlyItsEpisode(t *testing.T) {
 }
 
 func TestTraceAndStoreAlertKeepsEpisodeAfterSuccessfulWrite(t *testing.T) {
-	config, job := newAlertTraceTestJob(t, "::1")
+	config, job := newAlertTraceTestJob(t, "invalid host !@")
 	job.Logtime = "2026-10-04 12:00"
 	db := alertTraceTestDB(t)
 	if _, err := db.Exec(`CREATE TABLE alertlog (logtime TEXT, targetip TEXT, targetname TEXT, tracert TEXT, UNIQUE(logtime, targetip))`); err != nil {

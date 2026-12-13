@@ -1,3 +1,4 @@
+import { nodeEndpoint } from '../utils/nodeEndpoint.js'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
@@ -75,6 +76,7 @@ function createView(t: test.TestContext, requestTools?: (base: string, target: s
     '@/api/config': { fetchConfig },
     '@/api/tools': { runTools: requestTools ?? runTools },
     '@/utils/concurrency': { mapWithConcurrency },
+    '@/utils/nodeEndpoint': { nodeEndpoint },
     '@/utils/format': { formatTime: () => '12:00' }
   }
   const exports: { default?: { setup: (props: object, context: object) => ToolsSetup } } = {}

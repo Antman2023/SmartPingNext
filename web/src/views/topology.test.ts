@@ -1,3 +1,4 @@
+import { nodeEndpoint } from '../utils/nodeEndpoint.js'
 import { preloadAsync } from '../utils/preloadAsync.js'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -161,6 +162,7 @@ test('malformed HTTP success responses fail the topology source without advancin
     exports: api,
     URLSearchParams,
     require: (name: string) => {
+      if (name === '@/utils/nodeEndpoint') return { nodeEndpoint }
       if (name === './index') return {
         default: { get: async () => response }, proxyRequestConfig: () => ({})
       }

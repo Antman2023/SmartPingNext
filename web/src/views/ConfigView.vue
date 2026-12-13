@@ -367,7 +367,7 @@
           <el-input v-model="newNodeName" :placeholder="$t('config.pleaseEnterNodeName')" />
         </el-form-item>
         <el-form-item :label="$t('config.nodeIP')">
-          <el-input v-model="newNodeAddr" :placeholder="$t('config.pleaseEnterIPv4')" />
+          <el-input v-model="newNodeAddr" :placeholder="$t('config.pleaseEnterIP')" />
         </el-form-item>
       </el-form>
       <template #footer>
@@ -382,7 +382,7 @@
           <el-input v-model="editNodeName" :placeholder="$t('config.pleaseEnterNodeName')" />
         </el-form-item>
         <el-form-item :label="$t('config.nodeIP')">
-          <el-input v-model="editNodeAddr" :placeholder="$t('config.pleaseEnterIPv4')" />
+          <el-input v-model="editNodeAddr" :placeholder="$t('config.pleaseEnterIP')" />
         </el-form-item>
       </el-form>
       <template #footer>
@@ -627,7 +627,8 @@ import { isRequestCanceled } from '@/api'
 import { getConfigUrl, verifyConfigPassword, type PasswordVerificationResult } from '@/api/config'
 import {
   CONFIG_LIMITS,
-  isValidIPv4,
+  isValidNodeIP,
+  nodeIPKey,
   validateConfigForEdit,
   type ConfigValidationIssue
 } from '@/utils/configValidation'
@@ -823,7 +824,7 @@ interface TopologyTargetItem extends TargetItem {
 const filterTargets = <T extends TargetItem>(targets: T[], query: string): T[] => {
   const search = query.trim().toLowerCase()
   return search
-    ? targets.filter((row) => row.Name.toLowerCase().includes(search) || row.Addr.includes(search))
+    ? targets.filter((row) => row.Name.toLowerCase().includes(search) || row.Addr.toLowerCase().includes(search))
     : targets
 }
 
@@ -1250,6 +1251,13 @@ const showAddNode = () => {
   addNodeVisible.value = true
 }
 
+const nodeExists = (address: string, except?: string) => {
+  const key = nodeIPKey(address)
+  return Object.keys(formConfig.Network).some((ip) =>
+    ip !== except && isValidNodeIP(ip) && nodeIPKey(ip) === key
+  )
+}
+
 const addNode = () => {
   if (isUnmounted || !configReady.value || !addNodeVisible.value ||
     newNodeNetwork.value !== formConfig.Network) return
@@ -1258,13 +1266,13 @@ const addNode = () => {
     return
   }
 
-  if (!isValidIPv4(newNodeAddr.value.trim())) {
-    ElMessage.warning(t('config.pleaseEnterValidIPv4'))
+  if (!isValidNodeIP(newNodeAddr.value.trim())) {
+    ElMessage.warning(t('config.pleaseEnterValidIP'))
     return
   }
 
   const addr = newNodeAddr.value.trim()
-  if (formConfig.Network[addr]) {
+  if (nodeExists(addr)) {
     ElMessage.warning(t('config.nodeIPExists'))
     return
   }
@@ -1341,8 +1349,8 @@ const saveEditNode = () => {
     return
   }
 
-  if (!isValidIPv4(editNodeAddr.value.trim())) {
-    ElMessage.warning(t('config.pleaseEnterValidIPv4'))
+  if (!isValidNodeIP(editNodeAddr.value.trim())) {
+    ElMessage.warning(t('config.pleaseEnterValidIP'))
     return
   }
 
@@ -1350,7 +1358,7 @@ const saveEditNode = () => {
   const newAddr = editNodeAddr.value.trim()
   const newName = editNodeName.value.trim()
 
-  if (oldAddr !== newAddr && formConfig.Network[newAddr]) {
+  if (oldAddr !== newAddr && nodeExists(newAddr, oldAddr)) {
     ElMessage.warning(t('config.nodeIPExists'))
     return
   }
@@ -1557,7 +1565,7 @@ const saveChinaMap = () => {
   for (const [provider, addresses] of Object.entries(providers) as Array<
     [ChinaMapProviderKey, string[]]
   >) {
-    const invalidAddress = addresses.find((address) => !isValidIPv4(address))
+    const invalidAddress = addresses.find((address) => !isValidNodeIP(address))
     if (invalidAddress) {
       chinaMapValidationIssue.value = { provider, address: invalidAddress }
       chinaMapTab.value = provider

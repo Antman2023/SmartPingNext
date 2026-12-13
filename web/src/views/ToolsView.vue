@@ -194,6 +194,7 @@
 </template>
 
 <script setup lang="ts">
+import { nodeEndpoint } from '@/utils/nodeEndpoint'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import {
   ElCheckbox,
@@ -429,7 +430,7 @@ const runCheck = async () => {
       async (row) => {
         try {
           const result = await runTools(
-            `${row.addr}:${row.port}`,
+            nodeEndpoint(row.addr, row.port),
             normalizedTarget,
             controller.signal
           )

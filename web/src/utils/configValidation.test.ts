@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { Config } from '../types/index.js'
-import { CONFIG_LIMITS, isValidIPv4, validateConfigForEdit } from './configValidation.js'
+import { CONFIG_LIMITS, isValidIPv4, isValidNodeIP, validateConfigForEdit } from './configValidation.js'
 
 const makeConfig = (): Config => ({
   Ver: 'test',
@@ -192,4 +192,29 @@ test('validateConfigForEdit rejects unsupported mapping carriers', () => {
   providers.unknown = ['203.0.113.2']
 
   assert.equal(validateConfigForEdit(config)?.key, 'config.validationMappingProvider')
+})
+
+test('IPv6 node keys support compressed and full forms, excluding mapped IPv4 aliases', () => {
+  for (const addr of ['::1', '2001:DB8::1', '2001:db8:0:0:0:0:0:1', '64:ff9b::192.0.2.1', '::ffff:0:1:2']) {
+    assert.equal(isValidNodeIP(addr), true, addr)
+  }
+  for (const addr of ['[::1]', '::1 ', 'fe80::1%eth0', '::ffff:192.0.2.1', '::FFFF:c000:201', '1::2::3', ':::', '::gg']) {
+    assert.equal(isValidNodeIP(addr), false, addr)
+  }
+})
+
+test('IPv6 local, Ping, topology and mapping addresses retain their configured keys', () => {
+  const cfg = makeConfig()
+  const local = cfg.Network[cfg.Addr]!
+  const remote = cfg.Network[local.Ping[0]!]!
+  cfg.Addr = local.Addr = '2001:DB8::1'
+  remote.Addr = '2001:db8::2'
+  local.Ping = [remote.Addr]
+  local.Topology[0]!.Addr = remote.Addr
+  cfg.Network = { [local.Addr]: local, [remote.Addr]: remote }
+  cfg.Chinamap = { Shanghai: { ctcc: ['2001:db8::3'], cucc: [], cmcc: [] } }
+  assert.equal(validateConfigForEdit(cfg), null)
+  const alias = '2001:db8:0:0:0:0:0:1'
+  cfg.Network[alias] = { ...cfg.Network[cfg.Addr]!, Addr: alias }
+  assert.equal(validateConfigForEdit(cfg)?.key, 'config.nodeIPExists')
 })

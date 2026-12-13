@@ -1,3 +1,4 @@
+import { nodeEndpoint } from '@/utils/nodeEndpoint'
 import request, { proxyRequestConfig } from './index'
 import i18n from '@/locales'
 
@@ -22,7 +23,7 @@ export const getTopology = async (
   if (addr === localAddr) {
     return validateTopologyData(await request.get<unknown, unknown>('/topology.json', { signal }))
   }
-  const params = new URLSearchParams({ g: `http://${addr}:${port}/api/topology.json` })
+  const params = new URLSearchParams({ g: `http://${nodeEndpoint(addr, port)}/api/topology.json` })
   return validateTopologyData(
     await request.get<unknown, unknown>(`/proxy.json?${params.toString()}`, proxyRequestConfig(signal))
   )

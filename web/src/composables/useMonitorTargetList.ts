@@ -15,7 +15,7 @@ export function useMonitorTargetList<T>(
     if (!search) return targets.value
     return targets.value.filter((target) => {
       const name = nameOf(target)
-      return addressOf(target).includes(search) ||
+      return addressOf(target).toLowerCase().includes(search) ||
         name.toLowerCase().includes(search) ||
         displayName(name).toLowerCase().includes(search)
     })

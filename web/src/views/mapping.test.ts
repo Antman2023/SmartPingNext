@@ -1,3 +1,4 @@
+import { nodeEndpoint } from '../utils/nodeEndpoint.js'
 import { preserveLegendSelection } from '../utils/chartInteraction.js'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -131,6 +132,7 @@ function createView(t: test.TestContext, validateResponses = false) {
     '@/utils/debounce': debounceExports,
     '@/stores/theme': { useThemeStore: () => theme },
     '@/utils/echartsMap': { echarts: { init, registerMap } },
+    '@/utils/nodeEndpoint': { nodeEndpoint },
     '@/utils/format': { displayName: (name: string) => name, formatTime: () => '12:00' }
   }
   const exports: { default?: { setup: (props: object, context: object) => MappingSetup } } = {}

@@ -208,7 +208,7 @@ func PingTaskContext(ctx context.Context, t g.NetworkMember, pingCount int, ping
 	logrus.Info("Start Ping " + t.Addr + "..")
 	stat := g.PingSt{}
 	stat.MinDelay = -1
-	ipaddr, err := nettools.ResolveIPv4Context(ctx, t.Addr)
+	ipaddr, err := nettools.ResolveIPContext(ctx, t.Addr)
 	// A queued round or slow DNS lookup may start after its scheduled minute.
 	// Keep the probe interval instead of sending overdue probes in a burst.
 	roundStart := pingProbeStart(roundTime, targetOffset, time.Now())

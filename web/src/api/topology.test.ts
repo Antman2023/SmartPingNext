@@ -1,3 +1,4 @@
+import { nodeEndpoint } from '../utils/nodeEndpoint.js'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
@@ -18,6 +19,7 @@ function createApi(t: test.TestContext) {
     exports,
     URLSearchParams,
     require: (name: string) => {
+      if (name === '@/utils/nodeEndpoint') return { nodeEndpoint }
       if (name === './index') return {
         default: { get },
         proxyRequestConfig: (signal?: AbortSignal) => ({ signal, timeout: 16000 })
@@ -31,7 +33,7 @@ function createApi(t: test.TestContext) {
     () => exports.getTopology('192.0.2.1', 8899, '192.0.2.1', signal),
     () => exports.getTopology('192.0.2.2', 8899, '192.0.2.1', signal)
   ]
-  return { get, requests, signal }
+  return { get, requests, signal, getTopology: exports.getTopology }
 }
 
 test('topology APIs preserve empty, partial, healthy, alert and unknown status maps', async (t) => {
@@ -80,4 +82,13 @@ test('topology APIs preserve routing, cancellation and network failures', async 
     get.mock.mockImplementation(async () => { throw error })
     for (const request of requests) await assert.rejects(request, (failure) => failure === error)
   }
+})
+
+test('remote IPv6 nodes have bracketed authorities and local IPv6 requests stay local', async (t) => {
+  const { get, getTopology } = createApi(t)
+  await getTopology('::1', 8899, '::1')
+  await getTopology('2001:db8::2', 8899, '::1')
+  assert.equal(get.mock.calls[0]!.arguments[0], '/topology.json')
+  const proxy = new URL(get.mock.calls[1]!.arguments[0], 'http://localhost/')
+  assert.equal(proxy.searchParams.get('g'), 'http://[2001:db8::2]:8899/api/topology.json')
 })

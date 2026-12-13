@@ -17,16 +17,28 @@ func ResolveIPv4Context(ctx context.Context, address string) (*net.IPAddr, error
 }
 
 func resolveIPv4Context(ctx context.Context, address string, lookup func(context.Context, string, string) ([]net.IP, error)) (*net.IPAddr, error) {
+	return resolveIPContext(ctx, address, "ip4", lookup)
+}
+
+// ResolveIPContext prefers IPv4 for existing dual-stack hosts, with IPv6 fallback.
+func ResolveIPContext(ctx context.Context, address string) (*net.IPAddr, error) {
+	return resolveIPContext(ctx, address, "ip", net.DefaultResolver.LookupIP)
+}
+
+func resolveIPContext(ctx context.Context, address, network string, lookup func(context.Context, string, string) ([]net.IP, error)) (*net.IPAddr, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	host := strings.TrimSpace(address)
 	if host == "" {
-		return nil, errors.New("IPv4 address is empty")
+		return nil, errors.New("IP address is empty")
 	}
 	if parsed := net.ParseIP(host); parsed != nil {
 		ipv4Address := parsed.To4()
 		if ipv4Address == nil {
+			if network == "ip" {
+				return &net.IPAddr{IP: parsed}, nil
+			}
 			return nil, errors.New("address has no IPv4 representation")
 		}
 		return &net.IPAddr{IP: ipv4Address}, nil
@@ -34,7 +46,7 @@ func resolveIPv4Context(ctx context.Context, address string, lookup func(context
 
 	lookupCtx, cancel := context.WithTimeout(ctx, dnsLookupTimeout)
 	defer cancel()
-	addresses, err := lookup(lookupCtx, "ip4", host)
+	addresses, err := lookup(lookupCtx, network, host)
 	if ctxErr := lookupCtx.Err(); ctxErr != nil {
 		return nil, ctxErr
 	}
@@ -46,5 +58,12 @@ func resolveIPv4Context(ctx context.Context, address string, lookup func(context
 			return &net.IPAddr{IP: ipv4Address}, nil
 		}
 	}
-	return nil, errors.New("no IPv4 address found")
+	if network == "ip" {
+		for _, resolved := range addresses {
+			if resolved.To16() != nil {
+				return &net.IPAddr{IP: resolved}, nil
+			}
+		}
+	}
+	return nil, errors.New("no usable IP address found")
 }
