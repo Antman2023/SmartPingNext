@@ -29,7 +29,7 @@ func ValidateConfig(config Config) error {
 	if config.Port < 1 || config.Port > maxConfigPort {
 		return fmt.Errorf("非法监听端口!(1-%d)", maxConfigPort)
 	}
-	if !validIPv4(config.Addr) {
+	if !validNodeIP(config.Addr) {
 		return errors.New("非法本机节点IP!")
 	}
 	if config.Base["Timeout"] < 1 || config.Base["Timeout"] > maxConfigTimeoutSeconds {
@@ -74,10 +74,16 @@ func ValidateConfig(config Config) error {
 		return errors.New("本机节点未包含在网络配置中!")
 	}
 
+	seenNodes := make(map[string]bool, len(config.Network))
 	for key, member := range config.Network {
-		if !validIPv4(key) || !validIPv4(member.Addr) || key != member.Addr {
+		if !validNodeIP(key) || !validNodeIP(member.Addr) || key != member.Addr {
 			return fmt.Errorf("Ping节点测试网络信息错误!(节点键与地址不一致 %s)", key)
 		}
+		canonical := normalizeIP(key)
+		if seenNodes[canonical] {
+			return fmt.Errorf("重复节点 IP %s", key)
+		}
+		seenNodes[canonical] = true
 		if strings.TrimSpace(member.Name) == "" {
 			return fmt.Errorf("Ping节点测试网络信息错误!(%s 节点名称为空)", key)
 		}
@@ -86,7 +92,7 @@ func ValidateConfig(config Config) error {
 		}
 		seenPingTargets := make(map[string]struct{}, len(member.Ping))
 		for _, target := range member.Ping {
-			if !validIPv4(target) {
+			if !validNodeIP(target) {
 				return fmt.Errorf("Ping节点测试网络信息错误!(非法目标IP %s)", target)
 			}
 			if _, ok := config.Network[target]; !ok {
@@ -122,7 +128,7 @@ func ValidateConfig(config Config) error {
 				return fmt.Errorf("Mapping IP数量超过上限!(%d)", maxConfigMappingTargets)
 			}
 			for _, ip := range ips {
-				if ip != "" && !validIPv4(ip) {
+				if ip != "" && !validNodeIP(ip) {
 					return errors.New("Mapping Ip illegal!")
 				}
 			}
@@ -134,12 +140,10 @@ func ValidateConfig(config Config) error {
 	return validateMode(config.Mode)
 }
 
-func validIPv4(value string) bool {
-	if value != strings.TrimSpace(value) || strings.Contains(value, ":") {
-		return false
-	}
+func validNodeIP(value string) bool {
 	ip := net.ParseIP(value)
-	return ip != nil && ip.To4() != nil
+	// Keep IPv4-mapped aliases out of node keys.
+	return ip != nil && (ip.To4() == nil || !strings.Contains(value, ":"))
 }
 
 func validatePositiveFloat(raw string, max float64, message string) error {
@@ -155,7 +159,7 @@ func validatePositiveFloat(raw string, max float64, message string) error {
 
 func validateTopologyRule(source string, rule map[string]string, network map[string]NetworkMember) error {
 	target := rule["Addr"]
-	if !validIPv4(target) {
+	if !validNodeIP(target) {
 		return fmt.Errorf("Ping节点测试网络信息错误!(%s 非法拓扑目标 %s)", source, target)
 	}
 	if _, ok := network[target]; !ok {

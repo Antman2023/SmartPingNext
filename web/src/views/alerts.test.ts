@@ -1,3 +1,4 @@
+import { nodeEndpoint } from '../utils/nodeEndpoint.js'
 import { isAlertData, sortAlertDates, sortAlertRecords } from '../utils/alertData.js'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -336,6 +337,7 @@ function createView(t: test.TestContext) {
     '@/api/alert': { getAlerts },
     '@/utils/alertData': { isAlertData, sortAlertDates, sortAlertRecords },
     '@/utils/concurrency': { mapWithConcurrency },
+    '@/utils/nodeEndpoint': { nodeEndpoint },
     '@/utils/format': { displayName: (name: string) => name, formatTime: () => '12:00' }
   }
   const exports: { default?: { setup: (props: object, context: object) => AlertsSetup } } = {}

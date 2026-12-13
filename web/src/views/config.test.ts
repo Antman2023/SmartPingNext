@@ -1139,7 +1139,7 @@ test('new drafts retain validation feedback and can be corrected before a single
   view.newNodeName.value = 'remote'
   view.newNodeAddr.value = '256.1.1.1'
   view.addNode()
-  assert.equal(showWarning.mock.calls[1]!.arguments[0], 'config.pleaseEnterValidIPv4')
+  assert.equal(showWarning.mock.calls[1]!.arguments[0], 'config.pleaseEnterValidIP')
   view.newNodeAddr.value = '127.0.0.1'
   view.addNode()
   assert.equal(showWarning.mock.calls[2]!.arguments[0], 'config.nodeIPExists')

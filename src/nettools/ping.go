@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"golang.org/x/net/icmp"
-	"golang.org/x/net/ipv4"
 )
 
 var seqCounter uint32
@@ -40,11 +39,11 @@ type ICMP struct {
 }
 
 func (t *pkg) Send(ttl int) ICMP {
-	return pool.sendICMP(t.id, t.seq, ttl, t.netmsg, t.dest, t.maxrtt)
+	return poolFor(t.dest).sendICMP(t.id, t.seq, ttl, t.netmsg, t.dest, t.maxrtt)
 }
 
 func (t *pkg) SendContext(ctx context.Context, ttl int) ICMP {
-	return pool.sendICMPContext(ctx, t.id, t.seq, ttl, t.netmsg, t.dest, t.maxrtt)
+	return poolFor(t.dest).sendICMPContext(ctx, t.id, t.seq, ttl, t.netmsg, t.dest, t.maxrtt)
 }
 
 func RunPing(IpAddr *net.IPAddr, maxrtt time.Duration, maxttl int, seq int) (float64, error) {
@@ -55,23 +54,24 @@ func RunPingContext(ctx context.Context, IpAddr *net.IPAddr, maxrtt time.Duratio
 	if err := ctx.Err(); err != nil {
 		return 0, err
 	}
-	if IpAddr == nil || IpAddr.IP.To4() == nil {
-		return 0, errors.New("invalid IPv4 destination")
+	if IpAddr == nil || IpAddr.IP.To16() == nil {
+		return 0, errors.New("invalid IP destination")
 	}
 	if maxrtt <= 0 {
 		return 0, errors.New("invalid ping timeout")
 	}
 	if maxttl < 1 || maxttl > 255 {
-		return 0, errors.New("invalid IPv4 TTL")
+		return 0, errors.New("invalid TTL or hop limit")
 	}
 	id := randomUint16()
 	uniqueSeq := nextICMPSequence()
-	msg := icmp.Message{Type: ipv4.ICMPTypeEcho, Code: 0, Body: &icmp.Echo{ID: id, Seq: uniqueSeq, Data: bytes.Repeat([]byte("Go Smart Ping!"), 4)}}
+	sender := poolFor(IpAddr)
+	msg := icmp.Message{Type: sender.echoType(), Code: 0, Body: &icmp.Echo{ID: id, Seq: uniqueSeq, Data: bytes.Repeat([]byte("Go Smart Ping!"), 4)}}
 	netmsg, err := msg.Marshal(nil)
 	if err != nil {
 		return 0, err
 	}
-	result := pool.sendICMPContext(ctx, id, uniqueSeq, maxttl, netmsg, IpAddr, maxrtt)
+	result := sender.sendICMPContext(ctx, id, uniqueSeq, maxttl, netmsg, IpAddr, maxrtt)
 	return evaluatePingResult(result)
 }
 

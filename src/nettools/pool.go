@@ -13,11 +13,13 @@ import (
 	"github.com/sirupsen/logrus"
 	"golang.org/x/net/icmp"
 	"golang.org/x/net/ipv4"
+	"golang.org/x/net/ipv6"
 )
 
 const (
 	defaultICMPReadBufferBytes = 4 * 1024 * 1024
 	ipv4ProtocolICMP           = 1
+	ipv6ProtocolICMP           = 58
 	icmpReadErrorLimit         = 5
 	icmpReadRetryInterval      = 10 * time.Millisecond
 )
@@ -36,12 +38,14 @@ type icmpWaiter struct {
 	destination net.Addr
 }
 
-// icmpPool 全局唯一 ICMP 连接池
+// icmpPool 按地址族共享的 ICMP 连接池
 type icmpPool struct {
 	// Paths needing both locks acquire sendMu before initMu.
 	initMu       contextlock.Mutex
 	conn         net.PacketConn
 	ipconn       *ipv4.PacketConn
+	ip6conn      *ipv6.PacketConn
+	v6           bool
 	listenPacket func(network, address string) (net.PacketConn, error)
 
 	mu      sync.RWMutex
@@ -51,6 +55,38 @@ type icmpPool struct {
 }
 
 var pool icmpPool
+var pool6 = icmpPool{v6: true}
+
+func poolFor(dest net.Addr) *icmpPool {
+	if addr, ok := dest.(*net.IPAddr); ok && addr != nil && addr.IP.To4() == nil {
+		return &pool6
+	}
+	return &pool
+}
+
+func (p *icmpPool) echoType() icmp.Type {
+	if p.v6 {
+		return ipv6.ICMPTypeEchoRequest
+	}
+	return ipv4.ICMPTypeEcho
+}
+
+// Probes use a fixed IPv6 header with ICMPv6 as the immediate next header.
+// Reject truncated quotes and unrelated packets before reading the echo key.
+func (p *icmpPool) quotedEcho(data []byte) (uint32, *net.IPAddr) {
+	if p.v6 {
+		if len(data) < ipv6.HeaderLen+8 || data[0]>>4 != 6 || data[6] != ipv6ProtocolICMP ||
+			data[40] != byte(ipv6.ICMPTypeEchoRequest) || data[41] != 0 {
+			return 0, nil
+		}
+		return binary.BigEndian.Uint32(data[44:48]), &net.IPAddr{IP: append(net.IP(nil), data[24:40]...)}
+	}
+	key, ok := embeddedEchoWaiterKey(data)
+	if !ok {
+		return 0, nil
+	}
+	return key, &net.IPAddr{IP: net.IPv4(data[16], data[17], data[18], data[19])}
+}
 
 // waiterKey 生成等待者唯一标识
 func waiterKey(id, seq int) uint32 {
@@ -90,7 +126,11 @@ func (p *icmpPool) initLocked() error {
 	if listenPacket == nil {
 		listenPacket = net.ListenPacket
 	}
-	conn, err := listenPacket("ip4:icmp", "0.0.0.0")
+	network, bind := "ip4:icmp", "0.0.0.0"
+	if p.v6 {
+		network, bind = "ip6:58", "::"
+	}
+	conn, err := listenPacket(network, bind)
 	if err != nil {
 		return err
 	}
@@ -103,7 +143,11 @@ func (p *icmpPool) initLocked() error {
 		}
 	}
 	p.conn = conn
-	p.ipconn = ipv4.NewPacketConn(conn)
+	if p.v6 {
+		p.ip6conn = ipv6.NewPacketConn(conn)
+	} else {
+		p.ipconn = ipv4.NewPacketConn(conn)
+	}
 	go p.readLoop(conn)
 	return nil
 }
@@ -160,6 +204,10 @@ func (p *icmpPool) dispatch(key uint32, resp icmpResponse) {
 
 // readLoop 持续读取所有 ICMP 报文并按 (ID, Seq) 分发
 func (p *icmpPool) readLoop(conn net.PacketConn) {
+	protocol := ipv4ProtocolICMP
+	if p.v6 {
+		protocol = ipv6ProtocolICMP
+	}
 	buf := make([]byte, 1500)
 	consecutiveErrors := 0
 	for {
@@ -194,13 +242,13 @@ func (p *icmpPool) readLoop(conn net.PacketConn) {
 		consecutiveErrors = 0
 		// Go 的 IPConn.ReadFrom 已通过 stripIPv4Header 剥离 IP 头，
 		// 此处 buf[:n] 即为纯 ICMP 载荷。
-		msg, err := icmp.ParseMessage(1, buf[:n])
+		msg, err := icmp.ParseMessage(protocol, buf[:n])
 		if err != nil {
 			continue
 		}
 
 		switch msg.Type {
-		case ipv4.ICMPTypeEchoReply:
+		case ipv4.ICMPTypeEchoReply, ipv6.ICMPTypeEchoReply:
 			echo, ok := msg.Body.(*icmp.Echo)
 			if !ok || msg.Code != 0 {
 				continue
@@ -208,33 +256,28 @@ func (p *icmpPool) readLoop(conn net.PacketConn) {
 			key := waiterKey(echo.ID, echo.Seq)
 			p.dispatchFrom(conn, key, icmpResponse{addr: addr, receivedAt: receivedAt, final: true})
 
-		case ipv4.ICMPTypeTimeExceeded:
-			te, ok := msg.Body.(*icmp.TimeExceeded)
-			if !ok {
+		case ipv4.ICMPTypeTimeExceeded, ipv6.ICMPTypeTimeExceeded,
+			ipv4.ICMPTypeDestinationUnreachable, ipv6.ICMPTypeDestinationUnreachable:
+			var data []byte
+			down := false
+			switch body := msg.Body.(type) {
+			case *icmp.TimeExceeded:
+				data = body.Data
+			case *icmp.DstUnreach:
+				data, down = body.Data, true
+			default:
 				continue
 			}
-			key, ok := embeddedEchoWaiterKey(te.Data)
-			if !ok {
-				continue
+			key, destination := p.quotedEcho(data)
+			if destination != nil {
+				p.dispatchFrom(conn, key, icmpResponse{addr: addr, receivedAt: receivedAt, down: down, quotedDestination: destination})
 			}
-			p.dispatchFrom(conn, key, icmpResponse{addr: addr, receivedAt: receivedAt, quotedDestination: &net.IPAddr{IP: net.IPv4(te.Data[16], te.Data[17], te.Data[18], te.Data[19])}})
-
-		case ipv4.ICMPTypeDestinationUnreachable:
-			du, ok := msg.Body.(*icmp.DstUnreach)
-			if !ok {
-				continue
-			}
-			key, ok := embeddedEchoWaiterKey(du.Data)
-			if !ok {
-				continue
-			}
-			p.dispatchFrom(conn, key, icmpResponse{addr: addr, receivedAt: receivedAt, down: true, quotedDestination: &net.IPAddr{IP: net.IPv4(du.Data[16], du.Data[17], du.Data[18], du.Data[19])}})
 		}
 	}
 }
 
 func CloseICMPPool() error {
-	return pool.close()
+	return errors.Join(pool.close(), pool6.close())
 }
 
 func (p *icmpPool) close() error {
@@ -264,6 +307,7 @@ func (p *icmpPool) closeLocked() error {
 		err = p.conn.Close()
 		p.conn = nil
 		p.ipconn = nil
+		p.ip6conn = nil
 	}
 	p.mu.Lock()
 	for key, waiter := range p.waiters {
@@ -309,7 +353,7 @@ func (p *icmpPool) sendICMPContext(ctx context.Context, id, seq, ttl int, msg []
 	defer p.unregister(key, ch)
 
 	p.initMu.Unlock()
-	if p.conn == nil || p.ipconn == nil {
+	if p.conn == nil || (p.v6 && p.ip6conn == nil) || (!p.v6 && p.ipconn == nil) {
 		p.sendMu.Unlock()
 		return ICMP{Error: net.ErrClosed}
 	}
@@ -317,7 +361,12 @@ func (p *icmpPool) sendICMPContext(ctx context.Context, id, seq, ttl int, msg []
 		p.sendMu.Unlock()
 		return ICMP{Error: err}
 	}
-	err := p.ipconn.SetTTL(ttl)
+	var err error
+	if p.v6 {
+		err = p.ip6conn.SetHopLimit(ttl)
+	} else {
+		err = p.ipconn.SetTTL(ttl)
+	}
 	if err != nil {
 		p.sendMu.Unlock()
 		return ICMP{Error: err}

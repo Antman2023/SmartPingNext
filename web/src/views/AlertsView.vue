@@ -249,6 +249,7 @@
 </template>
 
 <script setup lang="ts">
+import { nodeEndpoint } from '@/utils/nodeEndpoint'
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
@@ -412,7 +413,7 @@ const loadAlerts = async (date?: string) => {
       ALERT_CONCURRENCY,
       async (node) => {
         try {
-          const baseUrl = node.addr === localAddr ? '' : `http://${node.addr}:${port}`
+          const baseUrl = node.addr === localAddr ? '' : `http://${nodeEndpoint(node.addr, port)}`
           const data = await getAlerts(baseUrl, date, controller.signal)
           if (!isAlertData(data)) {
             throw new Error('Invalid alert response')

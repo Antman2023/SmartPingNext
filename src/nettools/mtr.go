@@ -3,12 +3,12 @@ package nettools
 import (
 	"context"
 	"errors"
-	"golang.org/x/net/icmp"
-	"golang.org/x/net/ipv4"
 	"math"
 	"net"
 	"sync"
 	"time"
+
+	"golang.org/x/net/icmp"
 )
 
 type Mtr struct {
@@ -48,7 +48,7 @@ func RunMtrContext(ctx context.Context, Addr string, maxrtt time.Duration, maxtt
 	if maxtimeout <= 0 {
 		return result, errors.New("Invalid maximum consecutive timeouts")
 	}
-	dest, err := ResolveIPv4Context(ctx, Addr)
+	dest, err := ResolveIPContext(ctx, Addr)
 	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return result, ctxErr
@@ -67,7 +67,7 @@ func sendMtrProbeContext(ctx context.Context, dest net.Addr, maxrtt time.Duratio
 		maxrtt: maxrtt,
 		id:     id,
 		seq:    seq,
-		msg:    icmp.Message{Type: ipv4.ICMPTypeEcho, Code: 0, Body: &icmp.Echo{ID: id, Seq: seq}},
+		msg:    icmp.Message{Type: poolFor(dest).echoType(), Code: 0, Body: &icmp.Echo{ID: id, Seq: seq}},
 		dest:   dest,
 	}
 	var err error

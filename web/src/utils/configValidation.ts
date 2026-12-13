@@ -106,12 +106,23 @@ const isValidIPv6 = (value: string): boolean => {
 
 const isValidIPAddress = (value: string) => isValidIPv4(value) || isValidIPv6(value)
 
+// Use the browser's canonical IPv6 spelling for comparisons only. Keep
+// configured keys unchanged because historical samples use those exact keys.
+export function nodeIPKey(value: string): string {
+  return value.includes(':') ? new URL(`http://[${value}]/`).hostname : value
+}
+
+export function isValidNodeIP(value: unknown): value is string {
+  if (typeof value !== 'string' || !isValidIPAddress(value)) return false
+  return !/^\[::ffff:[0-9a-f]+:[0-9a-f]+\]$/.test(nodeIPKey(value))
+}
+
 const validateTopologyRule = (
   source: string,
   rule: TopologyConfig,
   config: Config
 ): ConfigValidationIssue | null => {
-  if (!isValidIPv4(rule.Addr) || !config.Network[rule.Addr] || typeof rule.Name !== 'string' || !rule.Name.trim()) {
+  if (!isValidNodeIP(rule.Addr) || !config.Network[rule.Addr] || typeof rule.Name !== 'string' || !rule.Name.trim()) {
     return issue('config.validationTopologyTarget', { source, target: rule.Addr || '-' })
   }
 
@@ -143,7 +154,7 @@ export const validateConfigForEdit = (config: Config): ConfigValidationIssue | n
   if (!isIntegerInRange(config.Port, 1, 65535)) {
     return issue('config.validationPort')
   }
-  if (!isValidIPv4(config.Addr)) {
+  if (!isValidNodeIP(config.Addr)) {
     return issue('config.validationLocalAddress')
   }
 
@@ -196,10 +207,14 @@ export const validateConfigForEdit = (config: Config): ConfigValidationIssue | n
     return issue('config.validationLocalNodeMissing')
   }
 
+  const seenNodes = new Set<string>()
   for (const [address, member] of networkEntries) {
-    if (!isValidIPv4(address) || !isValidIPv4(member.Addr) || address !== member.Addr) {
+    if (!isValidNodeIP(address) || !isValidNodeIP(member.Addr) || address !== member.Addr) {
       return issue('config.validationNodeAddress', { address })
     }
+    const key = nodeIPKey(address)
+    if (seenNodes.has(key)) return issue('config.nodeIPExists')
+    seenNodes.add(key)
     if (!member.Name.trim()) {
       return issue('config.validationNamedNode', { address })
     }
@@ -215,7 +230,7 @@ export const validateConfigForEdit = (config: Config): ConfigValidationIssue | n
 
     const seenTargets = new Set<string>()
     for (const target of member.Ping) {
-      if (!isValidIPv4(target) || !config.Network[target]) {
+      if (!isValidNodeIP(target) || !config.Network[target]) {
         return issue('config.validationPingTarget', { source: address, target })
       }
       if (seenTargets.has(target)) {
@@ -257,7 +272,7 @@ export const validateConfigForEdit = (config: Config): ConfigValidationIssue | n
       if (mappingTargetCount > CONFIG_LIMITS.mappingTargets) {
         return issue('config.validationMappingLimit', { max: CONFIG_LIMITS.mappingTargets })
       }
-      const invalidAddress = addresses.find((address) => address !== '' && !isValidIPv4(address))
+      const invalidAddress = addresses.find((address) => address !== '' && !isValidNodeIP(address))
       if (invalidAddress) {
         return issue('config.validationMappingAddress', { address: invalidAddress })
       }

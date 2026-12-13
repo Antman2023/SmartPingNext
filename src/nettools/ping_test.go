@@ -170,7 +170,7 @@ func TestRunPingContextRejectsInvalidArgumentsBeforeSocketInitialization(t *test
 		ttl     int
 	}{
 		{name: "nil address", timeout: time.Second, ttl: 64},
-		{name: "IPv6 address", address: &net.IPAddr{IP: net.ParseIP("2001:db8::1")}, timeout: time.Second, ttl: 64},
+		{name: "truncated address", address: &net.IPAddr{IP: net.IP{1, 2}}, timeout: time.Second, ttl: 64},
 		{name: "zero timeout", address: validAddress, ttl: 64},
 		{name: "zero TTL", address: validAddress, timeout: time.Second},
 		{name: "oversized TTL", address: validAddress, timeout: time.Second, ttl: 256},

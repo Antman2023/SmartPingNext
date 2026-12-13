@@ -105,7 +105,7 @@ func TestNormalizeToolTarget(t *testing.T) {
 	}
 }
 
-func TestResolveToolIPAddrUsesIPv4(t *testing.T) {
+func TestResolveToolIPAddrSupportsBothFamilies(t *testing.T) {
 	ipaddr, err := resolveToolIPAddr("127.0.0.1")
 	if err != nil {
 		t.Fatalf("resolveToolIPAddr returned error: %v", err)
@@ -114,8 +114,8 @@ func TestResolveToolIPAddrUsesIPv4(t *testing.T) {
 		t.Fatalf("resolveToolIPAddr IP = %q, want 127.0.0.1", got)
 	}
 
-	if _, err := resolveToolIPAddr("2001:db8::1"); err == nil {
-		t.Fatalf("resolveToolIPAddr should reject an IPv6-only target")
+	if addr, err := resolveToolIPAddr("2001:db8::1"); err != nil || addr.String() != "2001:db8::1" {
+		t.Fatalf("resolveToolIPAddr failed for IPv6 target: %v", err)
 	}
 }
 

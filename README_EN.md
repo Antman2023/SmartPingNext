@@ -21,6 +21,7 @@
 
 ## Features
 
+- IPv4, IPv6 and mixed networks with automatic ICMPv4 or ICMPv6 selection.
 - Forward and reverse Ping charts with node name or IP search and pagination
 - Mutual PING topology between nodes, customizable latency/loss alert thresholds (with sound), plus MTR checks on alert
 - Nationwide latency map (Telecom / Unicom / Mobile lines per province)
@@ -157,7 +158,7 @@ Map date-query and refresh callbacks also wait for configuration loading to fini
 
 Alert date lists seek between distinct dates using the existing date index, reducing reads when many records share a date. Dates remain newest first, and malformed timestamps retain their error handling. Sparse records incur some extra query overhead; benchmark results are recorded in the [optimization review](docs/optimization-review.md).
 
-Hostname resolution for online tools, scheduled Ping, mapping probes, and alert MTR waits up to 5 seconds. Caller cancellation or an earlier deadline ends resolution sooner. IPv4 literals skip DNS.
+Hostname resolution for online tools, scheduled Ping, mapping probes, and alert MTR waits up to 5 seconds. Caller cancellation or an earlier deadline ends resolution sooner. IPv4 and IPv6 literals skip DNS. Dual-stack names prefer IPv4. Enter an IPv6 address to monitor IPv6 specifically.
 
 Online diagnostics pause new checks while configuration reloads, then use the updated probe addresses and ports. Leaving the page cancels active requests and prevents late callbacks from starting new checks. Explicit node rejection messages in successful HTTP responses, such as rate limits or resolution failures, appear on the corresponding row. Missing rejection messages and malformed success data report an invalid response. HTTP errors and request cancellation retain their shared categories.
 
@@ -195,6 +196,12 @@ node scripts/sync-embed.mjs
 ```
 
 Rebuild the backend afterward. Configure your reverse proxy to forward requests under `/smartping/` to SmartPing with that prefix removed (for example, `/smartping/api/config.json` becomes `/api/config.json`). Frontend routes and static assets use the base path specified at build time.
+
+### IPv6 configuration
+
+- Enter a bare address such as `2001:db8::1`. Use the same spelling for the `Network` key, `Addr`, and corresponding Ping and topology references. Map probes also accept IPv6. Omit brackets, ports, zone identifiers and IPv4-mapped addresses.
+- Use brackets in browser URLs, for example `http://[2001:db8::1]:8899/`. The UI adds them automatically for remote requests.
+- Replace the documentation address with a reachable host. The host or container needs IPv6 connectivity, raw socket privileges, and a network that permits ICMPv6 echo and error messages.
 
 ### Docker
 

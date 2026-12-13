@@ -215,3 +215,33 @@ func TestValidateConfigRejectsImpossibleTopologyOccurrenceCount(t *testing.T) {
 		t.Fatalf("validateConfig should reject an occurrence count greater than the window sample count")
 	}
 }
+
+func TestIPv6NodeConfigurationAndProxy(t *testing.T) {
+	cfg := validTestConfig()
+	cfg.Addr = "2001:0DB8::1"
+	cfg.Network[cfg.Addr] = g.NetworkMember{Name: "local6", Addr: cfg.Addr, Ping: []string{"127.0.0.1"}}
+	member := cfg.Network["127.0.0.1"]
+	member.Ping = []string{cfg.Addr}
+	member.Topology = []map[string]string{{"Name": "local6", "Addr": cfg.Addr, "Thdchecksec": "900", "Thdloss": "30", "Thdavgdelay": "200", "Thdoccnum": "3"}}
+	cfg.Network[member.Addr] = member
+	cfg.Chinamap = map[string]map[string][]string{"Shanghai": {"ctcc": {"2001:db8::2"}}}
+	if err := validateConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	withProxyConfig(cfg, func() {
+		target, err := validateProxyTarget("http://[2001:db8::1]:8899/api/ping.json?ip=2001%3A0DB8%3A%3A1")
+		if err != nil || target.Query().Get("ip") != cfg.Addr {
+			t.Fatalf("IPv6 proxy %v %v", target, err)
+		}
+		if _, err := validateProxyTarget("http://[2001:db8::2]:8899/api/config.json"); err == nil {
+			t.Fatal("accepted unconfigured host")
+		}
+	})
+	for _, addr := range []string{"2001:db8:0:0:0:0:0:1", "[::1]", "fe80::1%eth0", "1::2::3", "::ffff:c000:201"} {
+		cfg.Network[addr] = g.NetworkMember{Name: "invalid", Addr: addr}
+		if err := validateConfig(cfg); err == nil {
+			t.Errorf("accepted duplicate or invalid address %s", addr)
+		}
+		delete(cfg.Network, addr)
+	}
+}

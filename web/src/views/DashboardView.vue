@@ -229,6 +229,7 @@
 </template>
 
 <script setup lang="ts">
+import { nodeEndpoint } from '@/utils/nodeEndpoint'
 import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElDatePicker, ElDialog, ElMessage, ElSwitch } from 'element-plus'
@@ -466,7 +467,7 @@ const switchAgent = async (agent: { name: string; addr: string; loading: boolean
   if (isUnmounted || configLoading.value || !config.value || !agents.value.includes(agent)) return
   agent.loading = true
   detailVisible.value = false
-  const proxyUrl = `http://${agent.addr}:${config.value?.Port}`
+  const proxyUrl = `http://${nodeEndpoint(agent.addr, config.value.Port)}`
   await loadConfig(proxyUrl)
   agent.loading = false
 }
