@@ -24,18 +24,9 @@
         />
         <DArrowRight v-else class="app-navbar__toggle-icon" aria-hidden="true" />
       </button>
-      <div class="app-navbar__brand">
-        <div class="app-navbar__mark">
-          <Monitor class="app-navbar__logo" aria-hidden="true" />
-        </div>
-        <div class="app-navbar__copy">
-          <span class="app-navbar__title">SmartPingNext</span>
-          <div class="app-navbar__meta-line">
-            <span class="app-navbar__subtitle">{{ currentTitle }}</span>
-            <span v-if="nodeName" class="app-navbar__chip">{{ nodeName }}</span>
-          </div>
-        </div>
-      </div>
+      <RouterLink to="/" class="app-navbar__title" @click="sidebarStore.closeMobile">
+        SmartPingNext
+      </RouterLink>
     </div>
     <div class="app-navbar__actions">
       <div v-if="nodeCount || version" class="app-navbar__metrics">
@@ -51,18 +42,16 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { useRoute } from 'vue-router'
+import { RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { Monitor, DArrowLeft, DArrowRight, Menu, Close } from '@element-plus/icons-vue'
+import { DArrowLeft, DArrowRight, Menu, Close } from '@element-plus/icons-vue'
 import ThemeToggle from '@/components/common/ThemeToggle.vue'
 import { useSidebarStore } from '@/stores/sidebar'
 import { useConfigStore } from '@/stores/config'
-import { displayName } from '@/utils/format'
 import { useViewportCompact } from '@/composables/useViewportCompact'
 
 const sidebarStore = useSidebarStore()
 const configStore = useConfigStore()
-const route = useRoute()
 const { t } = useI18n()
 const { isCompact } = useViewportCompact()
 
@@ -70,15 +59,7 @@ const version = computed(() => {
   const raw = configStore.config?.Ver?.trim() ?? ''
   return /^v*\d/i.test(raw) ? 'v' + raw.replace(/^v+/i, '') : raw
 })
-const nodeName = computed(() => {
-  const name = configStore.config?.Name
-  return name ? displayName(name) : ''
-})
 const nodeCount = computed(() => Object.keys(configStore.config?.Network || {}).length)
-const currentTitle = computed(() => {
-  const titleKey = route.meta.titleKey
-  return titleKey ? t(titleKey) : 'SmartPingNext'
-})
 const isSidebarExpanded = computed(() =>
   isCompact.value ? sidebarStore.isMobileOpen : !sidebarStore.isCollapsed
 )
@@ -149,68 +130,14 @@ const handleSidebarToggle = () => {
   height: 18px;
 }
 
-.app-navbar__brand {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-}
-
-.app-navbar__mark {
-  width: 46px;
-  height: 46px;
-  display: grid;
-  place-items: center;
-  border-radius: 16px;
-  background:
-    radial-gradient(
-      circle at top left,
-      color-mix(in srgb, var(--color-primary) 32%, transparent),
-      transparent 58%
-    ),
-    linear-gradient(
-      180deg,
-      color-mix(in srgb, var(--color-bg-primary) 90%, #ffffff 10%),
-      var(--color-bg-secondary)
-    );
-  border: 1px solid color-mix(in srgb, var(--color-primary) 16%, transparent);
-  box-shadow: var(--shadow-sm);
-}
-
-.app-navbar__logo {
-  width: 24px;
-  height: 24px;
-  color: var(--color-primary);
-}
-
-.app-navbar__copy {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
 .app-navbar__title {
-  font-size: 20px;
+  text-decoration: none;
+  font-size: 18px;
   font-weight: 700;
   letter-spacing: -0.04em;
   color: var(--navbar-text);
 }
 
-.app-navbar__meta-line {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 20px;
-}
-
-.app-navbar__subtitle {
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--color-text-secondary);
-}
-
-.app-navbar__chip,
 .app-navbar__metric {
   display: inline-flex;
   align-items: center;
@@ -240,23 +167,8 @@ const handleSidebarToggle = () => {
     padding: 0 14px;
   }
 
-  .app-navbar__metrics,
-  .app-navbar__chip {
+  .app-navbar__metrics {
     display: none;
-  }
-
-  .app-navbar__subtitle {
-    letter-spacing: 0.08em;
-  }
-}
-
-@media (max-width: 640px) {
-  .app-navbar__subtitle {
-    display: none;
-  }
-
-  .app-navbar__title {
-    font-size: 18px;
   }
 }
 </style>

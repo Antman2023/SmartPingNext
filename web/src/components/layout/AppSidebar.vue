@@ -18,11 +18,6 @@
       :class="{ 'is-collapsed': isDesktopCollapsed, 'is-mobile': isCompact }"
       :aria-label="$t('nav.primaryNavigation')"
     >
-      <div v-if="!isDesktopCollapsed" class="app-sidebar__summary">
-        <span class="app-sidebar__eyebrow">{{ $t('nav.consoleLabel') }}</span>
-        <strong class="app-sidebar__node">{{ currentNode }}</strong>
-        <p class="app-sidebar__meta">{{ smartpingCount }} {{ $t('common.probes') }}</p>
-      </div>
       <nav class="app-sidebar__menu" :aria-label="$t('nav.primaryNavigation')">
         <RouterLink
           v-for="item in menuItems"
@@ -58,14 +53,11 @@ import {
   Setting
 } from '@element-plus/icons-vue'
 import { useSidebarStore } from '@/stores/sidebar'
-import { useConfigStore } from '@/stores/config'
-import { displayName } from '@/utils/format'
 import { useViewportCompact } from '@/composables/useViewportCompact'
 
 const route = useRoute()
 const currentRoute = computed(() => route.path)
 const sidebarStore = useSidebarStore()
-const configStore = useConfigStore()
 const { isCompact } = useViewportCompact()
 const sidebarRef = ref<HTMLElement>()
 const backdropRef = ref<HTMLButtonElement>()
@@ -79,15 +71,6 @@ const menuItems = [
   { index: '/alerts', label: 'nav.alerts', icon: Bell },
   { index: '/config', label: 'nav.config', icon: Setting }
 ]
-
-const currentNode = computed(() => {
-  const nodeName = configStore.config?.Name
-  return nodeName ? displayName(nodeName) : 'SmartPingNext'
-})
-
-const smartpingCount = computed(() => {
-  return Object.values(configStore.config?.Network || {}).filter((node) => node.Smartping).length
-})
 
 const isDesktopCollapsed = computed(() => !isCompact.value && sidebarStore.isCollapsed)
 
@@ -173,34 +156,6 @@ onBeforeUnmount(() => {
   background: rgba(2, 8, 18, 0.54);
   backdrop-filter: blur(3px);
   cursor: pointer;
-}
-
-.app-sidebar__summary {
-  padding: 8px 8px 16px;
-}
-
-.app-sidebar__eyebrow {
-  display: inline-block;
-  margin-bottom: 8px;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-  color: var(--color-primary);
-}
-
-.app-sidebar__node {
-  display: block;
-  font-size: 18px;
-  font-weight: 700;
-  letter-spacing: -0.03em;
-  color: var(--color-text-primary);
-}
-
-.app-sidebar__meta {
-  margin: 8px 0 0;
-  font-size: 13px;
-  color: var(--color-text-secondary);
 }
 
 .app-sidebar__menu {

@@ -199,9 +199,9 @@ Rebuild the backend afterward. Configure your reverse proxy to forward requests 
 
 ### Monitoring and node order
 
-Forward and reverse monitoring share a browser preference of 12, 24, 36, 48 or 96 targets per page. The status dots indicate loading (blue), loaded (green), stale data after a failed refresh (orange) or load failure (red). Hover for details. Link health is separate.
+Forward and reverse monitoring share browser preferences for compact mode and page size (12, 16, 24, 36, 48, 96 or all matching targets). The status dots indicate loading (blue), loaded (green), stale data after a failed refresh (orange) or load failure (red). Hover for details. Link health is separate.
 
-In Settings, drag the node number, move a node with the arrows or sort by name or IP. Save with the configuration password. Nodes appear in ascending order of the optional positive integer `Network[address].Order`, followed by unranked nodes. Reset removes ranks. Display order leaves the `Ping` array and topology rules intact.
+In Settings, drag the handle beside a node number, use the number menu to move a node or sort by name or IP. Save with the configuration password. Nodes appear in ascending order of the optional positive integer `Network[address].Order`, followed by unranked nodes. Reset removes ranks. Display order leaves the `Ping` array and topology rules intact.
 
 ### Cloud configuration
 

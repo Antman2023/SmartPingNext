@@ -1,58 +1,19 @@
 <template>
   <div class="page-shell reverse-view">
-    <div class="page-header">
-      <div class="page-heading">
-        <span class="page-eyebrow">{{ $t('reverse.title') }}</span>
-        <h1 class="page-title">{{ displayName(config?.Name || 'SmartPingNext') }}</h1>
-        <p class="page-subtitle">{{ $t('reverse.subtitle') }}</p>
-      </div>
-
-      <div class="page-actions">
-        <div class="page-kpis">
-          <div class="page-kpi">
-            <span class="page-kpi__label">{{ $t('common.targets') }}</span>
-            <strong class="page-kpi__value">{{ reverseTargets.length }}</strong>
-          </div>
-          <div class="page-kpi">
-            <span class="page-kpi__label">{{ $t('common.loaded') }}</span>
-            <strong class="page-kpi__value">{{ loadedTargets }}</strong>
-          </div>
-          <div class="page-kpi">
-            <span class="page-kpi__label">{{ $t('common.issues') }}</span>
-            <strong class="page-kpi__value">{{ failedTargets }}</strong>
-          </div>
-          <div class="page-kpi">
-            <span class="page-kpi__label">{{ $t('common.probes') }}</span>
-            <strong class="page-kpi__value">{{ agents.length }}</strong>
-          </div>
-        </div>
-
-        <MonitorRefreshControl
-          v-model="autoRefresh"
-          class="surface-panel surface-panel--tight"
-          :refreshing="configLoading || isRefreshing"
-          :last-updated="lastUpdatedLabel"
-          @refresh="refreshMonitor"
-        />
-      </div>
-    </div>
-
     <div class="page-frame">
       <div class="page-main">
-        <section class="surface-panel">
-          <div class="surface-panel__header">
-            <div>
-              <h2 class="surface-panel__title">{{ $t('reverse.title') }}</h2>
-              <p class="surface-panel__description">
-                {{ reverseTargets.length }} {{ $t('common.targets') }} ·
-                {{ displayName(config?.Name || 'SmartPingNext') }}
-              </p>
-            </div>
-            <div class="metric-inline">
-              <strong>{{ loadedTargets }}</strong>
-              <span>{{ $t('common.loaded') }}</span>
-            </div>
-          </div>
+        <section class="surface-panel monitor-panel" :class="{ 'is-compact': compact }">
+          <header class="monitor-summary">
+            <h1>{{ $t('reverse.title') }} · {{ displayName(config?.Name || 'SmartPingNext') }}</h1>
+            <span>{{ $t('common.loaded') }} {{ loadedTargets }}/{{ reverseTargets.length }}</span>
+            <span :class="{ 'has-errors': failedTargets }">{{ $t('common.issues') }} {{ failedTargets }}</span>
+            <MonitorRefreshControl
+              v-model="autoRefresh"
+              :refreshing="configLoading || isRefreshing"
+              :last-updated="lastUpdatedLabel"
+              @refresh="refreshMonitor"
+            />
+          </header>
 
           <div v-if="configLoading && !config" class="empty-state" aria-live="polite">
             <el-icon class="is-loading"><Loading /></el-icon>
@@ -74,6 +35,7 @@
 
           <template v-else>
             <MonitorTargetToolbar
+              v-model:compact="compact"
               v-model:query="targetQuery"
               v-model:page="currentPage"
               v-model:page-size="pageSize"
@@ -96,12 +58,9 @@
                 @keydown.space.prevent="showDetail(target)"
               >
                 <div class="monitor-tile__header">
-                  <div>
-                    <span class="monitor-tile__eyebrow">{{ displayName(target.fromName) }}</span>
-                    <h3 class="monitor-tile__title">
-                      {{ displayName(config?.Name || 'SmartPingNext') }}
-                    </h3>
-                  </div>
+                  <h2 class="monitor-tile__title" :title="displayName(target.fromName)">
+                    {{ displayName(target.fromName) }}
+                  </h2>
                   <span
                     class="monitor-tile__status"
                     role="img"
@@ -112,7 +71,9 @@
                 </div>
 
                 <div class="monitor-tile__body">
-                  <PingMiniChart v-if="target.chartData" :data="target.chartData" :height="138" />
+                  <MonitorChartSlot v-if="target.chartData" :lazy="visibleTargets.length > 48">
+                    <PingMiniChart :data="target.chartData" :height="compact ? 128 : 138" />
+                  </MonitorChartSlot>
                   <div v-else-if="target.loading" class="reverse-view__state">
                     <el-icon class="is-loading"><Loading /></el-icon>
                   </div>
@@ -130,7 +91,7 @@
         </section>
       </div>
 
-      <aside class="page-aside page-aside--narrow">
+      <aside v-if="agents.length && (agents.length > 1 || agents[0]?.addr !== currentAgent)" class="page-aside page-aside--narrow">
         <section class="surface-panel surface-panel--soft">
           <div class="surface-panel__header">
             <div>
@@ -239,6 +200,7 @@ import { useI18n } from 'vue-i18n'
 import { ElDatePicker, ElDialog, ElMessage, ElSwitch } from 'element-plus'
 import { InfoFilled, Loading, Warning } from '@element-plus/icons-vue'
 import '@/plugins/elementPlusMonitorStyles'
+import MonitorChartSlot from '@/components/common/MonitorChartSlot.vue'
 import MonitorRefreshControl from '@/components/common/MonitorRefreshControl.vue'
 import MonitorTargetToolbar from '@/components/common/MonitorTargetToolbar.vue'
 import { useMonitorTargetList } from '@/composables/useMonitorTargetList'
@@ -270,7 +232,7 @@ const config = ref<Config | null>(null)
 const agents = ref<Array<{ name: string; addr: string; loading: boolean }>>([])
 const currentAgent = ref('')
 const reverseTargets = ref<ReverseTarget[]>([])
-const { targetQuery, targetMatchCount, currentPage, visibleTargets, pageSize } = useMonitorTargetList(
+const { compact, targetQuery, targetMatchCount, currentPage, visibleTargets, pageSize } = useMonitorTargetList(
   reverseTargets, (target) => target.fromName, (target) => target.fromAddr, displayName
 )
 
