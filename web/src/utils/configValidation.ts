@@ -294,7 +294,7 @@ export const validateConfigForEdit = (config: Config): ConfigValidationIssue | n
   if (modeType !== '' && modeType !== 'local' && modeType !== 'cloud') {
     return issue('config.validationMode')
   }
-  if (modeType === 'cloud') {
+  if (modeType === 'cloud' && (config.Mode.Endpoint || config.Mode.EndpointConfigured !== 'true')) {
     try {
       const endpointValue = config.Mode.Endpoint ?? ''
       if (!/^https?:\/\//.test(endpointValue) || hasURLUserInfo(endpointValue)) {

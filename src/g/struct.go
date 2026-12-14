@@ -16,6 +16,7 @@ type Config struct {
 }
 
 type NetworkMember struct {
+	Order     int                 `json:"Order,omitempty"`
 	Name      string              `json:"Name"`
 	Addr      string              `json:"Addr"`
 	Smartping bool                `json:"Smartping"`

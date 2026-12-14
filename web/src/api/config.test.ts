@@ -26,6 +26,11 @@ test('local and proxy config requests reject malformed payloads and normalize em
     },
     Chinamap: { Shanghai: { ctcc: null }, Beijing: null }
   }
+  const original = valid.Network['192.0.2.1']
+  const sorted = normalizeConfigResponse({ ...valid, Network: {
+    first: original, second: { ...original, Order: 2 }, third: { ...original, Order: 1 }
+  } })
+  assert.deepEqual(Object.keys(sorted!.Network), ['third', 'second', 'first'])
   const get = t.mock.fn(async (_url: string, _options: { signal?: AbortSignal }): Promise<unknown> => valid)
   const exports = {} as {
     fetchConfig: (signal?: AbortSignal) => Promise<ReturnType<typeof normalizeConfigResponse>>
@@ -59,7 +64,7 @@ test('local and proxy config requests reject malformed payloads and normalize em
       { ...valid, Base: { Refresh: Infinity } }, { ...valid, Base: { ...valid.Base, Refresh: '1' } },
       { ...valid, Topology: {} }, { ...valid, Mode: { Type: false } },
       { ...valid, Network: { bad: null } },
-      ...[{ Smartping: 'true' }, { Ping: [null] }, { Ping: {} }, { Topology: [{}] },
+      ...[{ Order: -1 }, { Order: 1.2 }, { Smartping: 'true' }, { Ping: [null] }, { Ping: {} }, { Topology: [{}] },
         { Topology: [null] }, { Name: [] }].map((fields) => ({ ...valid, Network: { node: { ...node, ...fields } } })),
       { ...valid, Chinamap: [] }, { ...valid, Chinamap: { Shanghai: { ctcc: [123] } } }
     ]) {

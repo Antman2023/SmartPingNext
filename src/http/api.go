@@ -35,6 +35,12 @@ func configApiRoutes(mux *http.ServeMux) {
 			return
 		}
 		nconf.Password = ""
+		// Endpoint URLs can carry private tokens. Return a write-only placeholder.
+		delete(nconf.Mode, "EndpointConfigured")
+		if nconf.Mode["Endpoint"] != "" {
+			delete(nconf.Mode, "Endpoint")
+			nconf.Mode["EndpointConfigured"] = "true"
+		}
 		renderJSONContext(r.Context(), w, nconf)
 	})
 
@@ -477,6 +483,8 @@ func configApiRoutes(mux *http.ServeMux) {
 		RenderJson(w, preout)
 	})
 
+	mux.HandleFunc("/api/cloud.json", handleCloudAction)
+
 	//验证密码
 	mux.HandleFunc("/api/verify-password.json", func(w http.ResponseWriter, r *http.Request) {
 		if !requireMethod(w, r, http.MethodPost) {
@@ -529,6 +537,7 @@ func configApiRoutes(mux *http.ServeMux) {
 			RenderJson(w, preout)
 			return
 		}
+		prepareWebMode(nconfig.Mode)
 		if err := validateConfig(nconfig); err != nil {
 			preout["info"] = err.Error()
 			RenderJson(w, preout)
@@ -549,6 +558,55 @@ func configApiRoutes(mux *http.ServeMux) {
 	//代理访问
 	mux.HandleFunc("/api/proxy.json", handleProxy)
 
+}
+
+func prepareWebMode(mode map[string]string) {
+	current, endpoint := g.CloudModeSnapshot()
+	if mode["EndpointConfigured"] == "true" && mode["Endpoint"] == "" {
+		mode["Endpoint"] = endpoint
+	}
+	delete(mode, "EndpointConfigured")
+	if mode["Type"] != current || mode["Endpoint"] != endpoint {
+		delete(mode, "Status")
+		delete(mode, "LastError")
+		delete(mode, "LastSuccTime")
+	}
+}
+
+func handleCloudAction(w http.ResponseWriter, r *http.Request) {
+	if !requireMethod(w, r, http.MethodPost) {
+		return
+	}
+	if !AuthUserIp(r.RemoteAddr) && !AuthAgentIp(r.RemoteAddr, true) {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+	if !parseFormLimited(w, r, maxPasswordFormBytes) || !requireConfigPassword(w, r, g.ConfigMetadataSnapshot().Password) {
+		return
+	}
+	var err error
+	switch r.PostForm.Get("action") {
+	case "test":
+		endpoint := r.PostForm.Get("endpoint")
+		if endpoint == "" {
+			_, endpoint = g.CloudModeSnapshot()
+		}
+		err = g.CheckCloudConfig(r.Context(), endpoint)
+	case "sync":
+		err = funcs.SyncCloud(r.Context())
+	default:
+		http.Error(w, "Unknown action", http.StatusBadRequest)
+		return
+	}
+	result := map[string]string{"status": "true"}
+	if err != nil {
+		result["status"] = "false"
+		result["error"] = g.CloudFailure(err)
+		if errors.Is(err, funcs.ErrCloudBusy) {
+			result["error"] = "cloud_busy"
+		}
+	}
+	RenderJson(w, result)
 }
 
 func requireConfigPassword(w http.ResponseWriter, r *http.Request, expected string) bool {

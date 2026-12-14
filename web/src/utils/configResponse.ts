@@ -1,5 +1,11 @@
 import type { Config } from '../types/index.js'
 
+export function orderedNodes(network: Config['Network']) {
+  return Object.entries(network).sort(([, a], [, b]) =>
+    (a.Order || Number.MAX_SAFE_INTEGER) - (b.Order || Number.MAX_SAFE_INTEGER)
+  )
+}
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 const isString = (value: unknown): value is string => typeof value === 'string'
@@ -29,6 +35,8 @@ export const normalizeConfigResponse = (value: unknown): Config | null => {
   for (const [key, member] of Object.entries(value.Network)) {
     if (!isRecord(member) || !isString(member.Name) || !isString(member.Addr) ||
       typeof member.Smartping !== 'boolean') return null
+    if (member.Order !== undefined && (!isNumber(member.Order) || !Number.isInteger(member.Order) ||
+      member.Order < 0 || member.Order > 1024)) return null
     const ping = stringList(member.Ping)
     const topology = member.Topology ?? []
     if (!ping || !Array.isArray(topology) || !topology.every((rule) =>
@@ -48,6 +56,7 @@ export const normalizeConfigResponse = (value: unknown): Config | null => {
     chinamap[province] = { ...providers, ctcc, cucc, cmcc }
   }
 
+  const ordered = Object.assign(Object.create(null), Object.fromEntries(orderedNodes(network)))
   return { ...value, Mode: value.Mode ?? {},
-    Topology: { Tsound: '', ...value.Topology }, Network: network, Chinamap: chinamap } as Config
+    Topology: { Tsound: '', ...value.Topology }, Network: ordered, Chinamap: chinamap } as Config
 }

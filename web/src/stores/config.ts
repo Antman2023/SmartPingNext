@@ -76,6 +76,10 @@ export const useConfigStore = defineStore('config', () => {
         signal?.throwIfAborted()
         await saveConfigApi(configSnapshot, password, signal)
         if (currentRequestId === requestId) {
+          if (configSnapshot.Mode?.Endpoint) {
+            delete configSnapshot.Mode.Endpoint
+            configSnapshot.Mode.EndpointConfigured = 'true'
+          }
           config.value = configSnapshot
         }
       } catch (e) {

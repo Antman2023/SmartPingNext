@@ -7,6 +7,7 @@ import ts from 'typescript'
 import * as vue from 'vue'
 import { compileScript, parse } from 'vue/compiler-sfc'
 import type { Config, NetworkMember } from '../types/index.js'
+import { orderedNodes } from '../utils/configResponse.js'
 import * as validation from '../utils/configValidation.js'
 import { createConfigDraft } from '../utils/configDraft.js'
 import { CanceledError } from 'axios'
@@ -19,6 +20,9 @@ const compiled = ts.transpileModule(compileScript(descriptor, { id: 'config-test
 }).outputText
 
 interface ConfigSetup {
+  moveNode: (addr: string, to: number) => void
+  sortNodes: (key: 'Name' | 'Addr' | 'reset') => void
+  runCloud: (action: 'test' | 'sync') => Promise<void>
   configRoot: vue.Ref<HTMLElement | null>
   formConfig: Config
   password: vue.Ref<string>
@@ -108,6 +112,7 @@ function createView(t: test.TestContext) {
   const showSuccess = t.mock.fn((_message: string) => {})
   const showWarning = t.mock.fn((_message: string) => {})
   const confirm = t.mock.fn(async (_message: string, _title: string, _options: object): Promise<void> => {})
+  const cloudAction = t.mock.fn(async (_action: string, _password: string, _url: string) => 'success')
   const verifyConfigPassword = t.mock.fn(
     async (_password: string, _signal?: AbortSignal) => 'valid'
   )
@@ -128,7 +133,8 @@ function createView(t: test.TestContext) {
     '@/components/common/TargetSelectionToolbar.vue': {},
     '@/plugins/elementPlusConfigStyles': {},
     '@/api': { isRequestCanceled },
-    '@/api/config': { verifyConfigPassword, getConfigUrl: () => '/api/config.json' },
+    '@/api/config': { cloudAction, verifyConfigPassword, getConfigUrl: () => '/api/config.json' },
+    '@/utils/configResponse': { orderedNodes },
     '@/utils/configValidation': validation,
     '@/utils/configDraft': { createConfigDraft },
     '@/utils/format': { displayName: (name: string) => name },
@@ -166,6 +172,7 @@ function createView(t: test.TestContext) {
     showSuccess,
     showWarning,
     confirm,
+    cloudAction,
     verifyConfigPassword,
     createObjectURL,
     revokeObjectURL,
@@ -2147,4 +2154,50 @@ test('conflicting node addresses leave node data and all references unchanged', 
   view.editNodeName.value = 'conflicting edit'
   view.saveEditNode()
   assert.equal(JSON.stringify(view.formConfig), baseline)
+})
+
+test('node order survives a save without changing configured probes', async (t) => {
+  const { view, saveConfig } = createView(t)
+  await view.loadConfig()
+  const local = view.formConfig.Network['127.0.0.1']!
+  for (const addr of ['192.0.2.10', '192.0.2.2']) {
+    view.formConfig.Network[addr] = { ...local, Addr: addr, Name: 'node ' + addr }
+  }
+  local.Ping = ['192.0.2.10', '192.0.2.2']
+  const order = () => Array.from(view.networkList.value, (node) => node.Addr)
+  view.sortNodes('Addr')
+  assert.deepEqual(order(), ['127.0.0.1', '192.0.2.2', '192.0.2.10'])
+  view.moveNode('192.0.2.10', 0)
+  assert.deepEqual(order(), ['192.0.2.10', '127.0.0.1', '192.0.2.2'])
+  view.password.value = 'test'
+  await view.handleSave()
+  const saved = saveConfig.mock.calls[0]!.arguments[0]
+  assert.equal(saved.Network['192.0.2.10']!.Order, 1)
+  assert.deepEqual([...saved.Network['127.0.0.1']!.Ping], ['192.0.2.10', '192.0.2.2'])
+  view.sortNodes('reset')
+  assert.ok(view.networkList.value.every((row) => row._original.Order === undefined))
+})
+
+test('cloud test does not save and sync requires a clean draft and password', async (t) => {
+  const { view, saveConfig, loadConfig, cloudAction } = createView(t)
+  await view.loadConfig()
+  view.formConfig.Mode = { Type: 'cloud', Endpoint: 'https://config.example/node' }
+  await view.runCloud('test')
+  assert.equal(cloudAction.mock.callCount(), 0)
+  view.password.value = 'test'
+  await view.runCloud('sync')
+  assert.equal(cloudAction.mock.callCount(), 0)
+  await view.runCloud('test')
+  assert.equal(cloudAction.mock.callCount(), 1)
+  assert.equal(saveConfig.mock.callCount(), 0)
+  assert.equal(view.password.value, '')
+  view.password.value = 'test'
+  await view.handleSave()
+  assert.equal(view.formConfig.Mode.Endpoint, undefined)
+  assert.equal(view.formConfig.Mode.EndpointConfigured, 'true')
+  assert.equal(view.isDirty.value, false)
+  view.password.value = 'test'
+  await view.runCloud('sync')
+  assert.equal(cloudAction.mock.callCount(), 2)
+  assert.equal(loadConfig.mock.callCount(), 2)
 })

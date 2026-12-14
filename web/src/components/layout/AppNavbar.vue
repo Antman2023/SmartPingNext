@@ -42,7 +42,7 @@
         <span v-if="nodeCount" class="app-navbar__metric"
           >{{ nodeCount }} {{ $t('common.node') }}</span
         >
-        <span v-if="version" class="app-navbar__metric">v{{ version }}</span>
+        <span v-if="version" class="app-navbar__metric">{{ version }}</span>
       </div>
       <ThemeToggle />
     </div>
@@ -66,7 +66,10 @@ const route = useRoute()
 const { t } = useI18n()
 const { isCompact } = useViewportCompact()
 
-const version = computed(() => configStore.config?.Ver)
+const version = computed(() => {
+  const raw = configStore.config?.Ver?.trim() ?? ''
+  return /^v*\d/i.test(raw) ? 'v' + raw.replace(/^v+/i, '') : raw
+})
 const nodeName = computed(() => {
   const name = configStore.config?.Name
   return name ? displayName(name) : ''

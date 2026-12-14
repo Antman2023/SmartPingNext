@@ -76,7 +76,7 @@
             <MonitorTargetToolbar
               v-model:query="targetQuery"
               v-model:page="currentPage"
-              :page-size="pageSize"
+              v-model:page-size="pageSize"
               :total="targetMatchCount"
               :disabled="configLoading"
             />
@@ -102,9 +102,13 @@
                     }}</span>
                     <h3 class="monitor-tile__title">{{ displayName(target.name) }}</h3>
                   </div>
-                  <span class="status-chip monitor-tile__status" :class="getStatusClass(target)">
-                    {{ getStatusText(target) }}
-                  </span>
+                  <span
+                    class="monitor-tile__status"
+                    role="img"
+                    :class="getStatusClass(target)"
+                    :title="getStatusText(target)"
+                    :aria-label="getStatusText(target)"
+                  />
                 </div>
 
                 <div class="monitor-tile__body">
@@ -374,7 +378,9 @@ const loadConfig = async (proxyUrl?: string) => {
       return
     }
 
-    pingTargets.value = selfNetwork.Ping.map((addr) => {
+    // Sort only the displayed targets. Preserve the stored probe sequence.
+    const rank = (addr: string) => cfg.Network[addr]?.Order || Number.MAX_SAFE_INTEGER
+    pingTargets.value = [...selfNetwork.Ping].sort((a, b) => rank(a) - rank(b)).map((addr) => {
       const target = cfg.Network[addr]
       return {
         name: target?.Name || addr,
@@ -575,6 +581,7 @@ const getStatusClass = (target: PingTarget) => {
   if (target.loading) {
     return 'status-chip--active'
   }
+  if (target.error && target.chartData) return 'status-chip--warning'
   if (target.error || !target.chartData) {
     return 'status-chip--danger'
   }
