@@ -118,6 +118,7 @@ for (const name of ['DashboardView', 'ReverseView']) {
       'element-plus': { ElMessage: { error: () => {}, warning: showWarning } },
       '@element-plus/icons-vue': {},
       '@/plugins/elementPlusMonitorStyles': {},
+      '@/components/common/MonitorChartSlot.vue': {},
       '@/components/common/MonitorRefreshControl.vue': {},
       '@/components/common/MonitorTargetToolbar.vue': {},
       '@/composables/useMonitorTargetList': { useMonitorTargetList },
@@ -1046,4 +1047,22 @@ test('switching page size keeps the first visible node in view and search resets
   list.targetQuery.value = '8'
   assert.equal(list.currentPage.value, 1)
   assert.equal(list.visibleTargets.value.length, 19)
+})
+
+test('all targets includes entries beyond 999 and follows search and page changes', () => {
+  const targets = vue.ref(Array.from({ length: 1024 }, (_, i) => String(i)))
+  const identity = (value: string) => value
+  const list = useMonitorTargetList(targets, identity, identity, identity)
+  list.pageSize.value = 16
+  list.currentPage.value = 3
+  assert.equal(list.visibleTargets.value[0], '32')
+  list.pageSize.value = -1
+  assert.equal(list.currentPage.value, 1)
+  assert.equal(list.visibleTargets.value.length, 1024)
+  list.targetQuery.value = '1023'
+  assert.deepEqual(list.visibleTargets.value, ['1023'])
+  list.targetQuery.value = ''
+  list.pageSize.value = 16
+  assert.equal(list.visibleTargets.value.length, 16)
+  assert.equal(list.currentPage.value, 1)
 })

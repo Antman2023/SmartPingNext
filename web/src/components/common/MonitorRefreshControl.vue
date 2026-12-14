@@ -2,7 +2,7 @@
   <div class="monitor-refresh-control">
     <div class="monitor-refresh-control__copy">
       <span class="page-eyebrow">{{ $t('common.autoRefresh') }}</span>
-      <strong>{{ modelValue ? $t('common.enabled') : $t('common.paused') }}</strong>
+      <strong class="sr-only">{{ modelValue ? $t('common.enabled') : $t('common.paused') }}</strong>
       <span class="monitor-refresh-control__updated" aria-live="polite">
         {{
           lastUpdated ? $t('common.lastUpdatedAt', { time: lastUpdated }) : $t('common.notUpdated')
@@ -55,7 +55,8 @@ const updateModelValue = (value: string | number | boolean) => {
 
 <style scoped lang="scss">
 .monitor-refresh-control {
-  min-width: 228px;
+  margin-left: auto;
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -65,13 +66,9 @@ const updateModelValue = (value: string | number | boolean) => {
 .monitor-refresh-control__copy {
   min-width: 0;
   display: flex;
-  flex-direction: column;
-  gap: 5px;
-
-  strong {
-    font-size: 14px;
-    color: var(--color-text-primary);
-  }
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
 }
 
 .monitor-refresh-control__updated {

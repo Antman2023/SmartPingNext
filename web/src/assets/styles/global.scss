@@ -245,16 +245,53 @@ html.sidebar-open body {
   background: color-mix(in srgb, var(--color-bg-secondary) 82%, transparent);
 }
 
+.monitor-panel {
+  container-type: inline-size;
+  padding: 14px;
+}
+
+.monitor-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+  margin-bottom: 10px;
+  font-size: 13px;
+  color: var(--color-text-secondary);
+
+  h1 {
+    margin: 0;
+    font-size: 18px;
+    color: var(--color-text-primary);
+    overflow-wrap: anywhere;
+  }
+
+  .has-errors {
+    color: var(--color-danger);
+  }
+}
+
+.monitor-panel.is-compact {
+  .monitor-grid { gap: 8px; }
+  .monitor-tile {
+    padding: 8px 10px 6px;
+    border-radius: var(--radius-md);
+  }
+  .monitor-tile__header { margin-bottom: 2px; }
+  .monitor-tile__body { min-height: 128px; }
+}
+
 .monitor-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  // Prefer four legible columns until a fifth 300px chart fits.
+  grid-template-columns: repeat(auto-fit, minmax(clamp(260px, 21cqi, 300px), 1fr));
   gap: 16px;
 }
 
 .monitor-tile {
   position: relative;
-  padding: 18px 18px 14px;
-  min-height: 220px;
+  padding: 16px 16px 12px;
   border-radius: var(--radius-lg);
   border: 1px solid var(--color-border-light);
   background:
@@ -300,22 +337,15 @@ html.sidebar-open body {
 .monitor-tile__header {
   display: flex;
   justify-content: space-between;
-  align-items: flex-start;
-  gap: 16px;
-  margin-bottom: 16px;
-}
-
-.monitor-tile__eyebrow {
-  display: block;
-  margin-bottom: 6px;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-  color: var(--color-text-secondary);
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
 }
 
 .monitor-tile__title {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   margin: 0;
   font-size: 15px;
   font-weight: 600;
@@ -324,7 +354,7 @@ html.sidebar-open body {
 }
 
 .monitor-tile__body {
-  min-height: 132px;
+  min-height: 138px;
   display: flex;
   align-items: center;
   justify-content: center;

@@ -1,6 +1,7 @@
 import { computed, ref, watch, type Ref } from 'vue'
 
-export const monitorSizes = [12, 24, 36, 48, 96]
+export const monitorSizes = [12, 16, 24, 36, 48, 96, -1]
+const densityKey = 'smartping.monitor.compact'
 const storageKey = 'smartping.monitor.pageSize'
 
 function readSize() {
@@ -17,6 +18,15 @@ export function useMonitorTargetList<T>(
   addressOf: (target: T) => string,
   displayName: (name: string) => string
 ) {
+  const compact = ref(false)
+  try {
+    compact.value = localStorage.getItem(densityKey) === 'true'
+  } catch { /* Storage may be disabled. */ }
+  watch(compact, (value) => {
+    try {
+      localStorage.setItem(densityKey, String(value))
+    } catch { /* Keep the current selection in memory. */ }
+  })
   const targetQuery = ref('')
   const query = computed(() => targetQuery.value.trim().toLowerCase())
   const matchingTargets = computed(() => {
@@ -33,21 +43,26 @@ export function useMonitorTargetList<T>(
   const page = ref(1)
   const pageSize = ref(readSize())
   watch(pageSize, (size, previous) => {
-    page.value = Math.floor(((page.value - 1) * previous) / size) + 1
+    page.value = size < 0 || previous < 0 ? 1 : Math.floor(((page.value - 1) * previous) / size) + 1
     try {
       localStorage.setItem(storageKey, String(size))
     } catch { /* Keep the current selection in memory. */ }
   }, { flush: 'sync' })
   const currentPage = computed({
-    get: () => Math.min(page.value, Math.max(1, Math.ceil(targetMatchCount.value / pageSize.value))),
+    get: () => {
+      if (pageSize.value < 0) return 1
+      const lastPage = Math.max(1, Math.ceil(targetMatchCount.value / pageSize.value))
+      return Math.min(page.value, lastPage)
+    },
     set: (value) => { page.value = value }
   })
   const visibleTargets = computed(() => {
+    if (pageSize.value < 0) return matchingTargets.value
     const first = (currentPage.value - 1) * pageSize.value
     return matchingTargets.value.slice(first, first + pageSize.value)
   })
 
   watch([targets, query], () => { page.value = 1 }, { flush: 'sync' })
 
-  return { targetQuery, targetMatchCount, currentPage, visibleTargets, pageSize }
+  return { compact, targetQuery, targetMatchCount, currentPage, visibleTargets, pageSize }
 }

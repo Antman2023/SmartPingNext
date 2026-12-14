@@ -11,10 +11,14 @@
     <label class="monitor-size">
       {{ $t('common.monitorPageSize') }}
       <select v-model.number="pageSize" :disabled="disabled">
-        <option v-for="size in monitorSizes" :key="size" :value="size">{{ size }}</option>
+        <option v-for="size in monitorSizes" :key="size" :value="size">{{ size < 0 ? $t('common.allTargets') : size }}</option>
       </select>
     </label>
-    <nav v-if="total > pageSize" :aria-label="$t('common.monitorTargetPages')">
+    <label class="monitor-size">
+      <input v-model="compact" type="checkbox" />
+      {{ $t('common.compactView') }}
+    </label>
+    <nav v-if="pageSize > 0 && total > pageSize" :aria-label="$t('common.monitorTargetPages')">
       <el-pagination
         v-model:current-page="page"
         :page-size="pageSize"
@@ -32,6 +36,7 @@
 import { ElInput, ElPagination } from 'element-plus'
 import { monitorSizes } from '@/composables/useMonitorTargetList'
 
+const compact = defineModel<boolean>('compact', { required: true })
 const pageSize = defineModel<number>('pageSize', { required: true })
 const query = defineModel<string>('query', { required: true })
 const page = defineModel<number>('page', { required: true })
@@ -44,7 +49,7 @@ defineProps<{ total: number; disabled: boolean }>()
   align-items: center;
   flex-wrap: wrap;
   gap: 12px;
-  margin-bottom: 16px;
+  margin-bottom: 10px;
 }
 
 .monitor-target-toolbar__search {

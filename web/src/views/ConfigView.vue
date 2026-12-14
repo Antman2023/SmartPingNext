@@ -327,23 +327,35 @@
           </div>
           <div class="table-scroll">
             <el-table :data="networkList" row-key="Addr" stripe style="width: 100%">
-              <el-table-column :label="$t('config.order')" width="145">
+              <el-table-column :label="$t('config.order')" width="96">
                 <template #default="{ row, $index }">
                   <div class="order-controls" @dragover.prevent @drop.prevent="moveNode(dragAddress, $index)">
                     <span
                       draggable="true" :title="$t('config.dragNode')"
-                      @dragstart="dragAddress = row.Addr" @dragend="dragAddress = ''">⠿ {{ $index + 1 }}</span>
-                    <button
-                      v-for="(position, i) in [0, $index - 1, $index + 1, networkList.length - 1]"
-                      :key="i" type="button" :disabled="i < 2 ? !$index : $index === networkList.length - 1"
-                      :aria-label="moveLabels[i]" :title="moveLabels[i]"
-                      @click="moveNode(row.Addr, position)">{{ ['⤒','↑','↓','⤓'][i] }}</button>
+                      @dragstart="dragAddress = row.Addr" @dragend="dragAddress = ''">⠿</span>
+                    <select
+                      :aria-label="$t('config.order') + ' · ' + displayName(row.Name)"
+                      @change="changeOrder($event, row.Addr)"
+                    >
+                      <option value="" disabled selected>{{ $index + 1 }}</option>
+                      <option
+                        v-for="(position, i) in [0, $index - 1, $index + 1, networkList.length - 1]"
+                        :key="i"
+                        :value="position"
+                        :disabled="position < 0 || position >= networkList.length || position === $index"
+                      >{{ moveLabels[i] }}</option>
+                    </select>
                   </div>
                 </template>
               </el-table-column>
-              <el-table-column prop="Name" :label="$t('config.nodeName')" min-width="140" />
-              <el-table-column prop="Addr" :label="$t('config.nodeIP')" min-width="150" />
-              <el-table-column label="SmartPing" width="110">
+              <el-table-column prop="Name" :label="$t('config.nodeName')" min-width="108" />
+              <el-table-column prop="Addr" :label="$t('config.nodeIP')" min-width="130" />
+              <el-table-column width="98" align="center">
+                <template #header>
+                  <el-tooltip :content="$t('config.probeHint')" placement="top">
+                    <span tabindex="0">{{ $t('config.probe') }} ⓘ</span>
+                  </el-tooltip>
+                </template>
                 <template #default="{ row }">
                   <el-checkbox
                     v-model="row._original.Smartping"
@@ -352,9 +364,9 @@
                   />
                 </template>
               </el-table-column>
-              <el-table-column :label="$t('common.operation')" min-width="260">
+              <el-table-column :label="$t('common.operation')" width="294">
                 <template #default="{ row }">
-                  <div class="control-row">
+                  <div class="node-actions">
                     <el-button size="small" @click="showEditNode(row as NetworkListItem)">{{
                       $t('common.edit')
                     }}</el-button>
@@ -375,7 +387,7 @@
                   </div>
                 </template>
               </el-table-column>
-              <el-table-column width="70">
+              <el-table-column width="70" align="center" fixed="right">
                 <template #default="{ row }">
                   <el-button
                     v-if="!row.isSelf"
@@ -777,6 +789,13 @@ const dragAddress = ref('')
 function setOrder(rows: NetworkListItem[]) {
   if (!configReady.value || saving.value || isUnmounted) return
   rows.forEach((row, index) => { row._original.Order = index + 1 })
+}
+
+function changeOrder(event: Event, addr: string) {
+  const select = event.target as HTMLSelectElement
+  const position = Number(select.value)
+  select.selectedIndex = 0
+  moveNode(addr, position)
 }
 
 function moveNode(addr: string, to: number) {
@@ -2011,16 +2030,24 @@ onUnmounted(() => {
 .order-controls {
   display: flex;
   align-items: center;
-  span { cursor: grab; flex: 1; }
-  button {
-    cursor: pointer;
-    background: transparent;
-    border: 0;
+  span { cursor: grab; padding: 4px 4px 4px 0; }
+  select {
+    min-width: 0;
+    width: 100%;
+    padding: 4px 0;
+    background: var(--color-bg-secondary);
     color: inherit;
-    padding: 5px 3px;
-    font-size: 16px;
-    &:hover { color: var(--color-primary); }
-    &:disabled { opacity: .3; cursor: default; }
+    border: 0;
+    cursor: pointer;
+  }
+}
+.node-actions {
+  display: flex;
+  gap: 5px;
+  :deep(.el-button) {
+    min-height: 30px;
+    padding-inline: 7px;
+    margin: 0;
   }
 }
 </style>
