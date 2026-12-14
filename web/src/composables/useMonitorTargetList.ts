@@ -1,6 +1,15 @@
 import { computed, ref, watch, type Ref } from 'vue'
 
-const TARGETS_PER_PAGE = 12
+export const monitorSizes = [12, 24, 36, 48, 96]
+const storageKey = 'smartping.monitor.pageSize'
+
+function readSize() {
+  try {
+    const size = Number(localStorage.getItem(storageKey))
+    if (monitorSizes.includes(size)) return size
+  } catch { /* Storage may be disabled. */ }
+  return 12
+}
 
 export function useMonitorTargetList<T>(
   targets: Ref<T[]>,
@@ -22,16 +31,23 @@ export function useMonitorTargetList<T>(
   })
   const targetMatchCount = computed(() => matchingTargets.value.length)
   const page = ref(1)
+  const pageSize = ref(readSize())
+  watch(pageSize, (size, previous) => {
+    page.value = Math.floor(((page.value - 1) * previous) / size) + 1
+    try {
+      localStorage.setItem(storageKey, String(size))
+    } catch { /* Keep the current selection in memory. */ }
+  }, { flush: 'sync' })
   const currentPage = computed({
-    get: () => Math.min(page.value, Math.max(1, Math.ceil(targetMatchCount.value / TARGETS_PER_PAGE))),
+    get: () => Math.min(page.value, Math.max(1, Math.ceil(targetMatchCount.value / pageSize.value))),
     set: (value) => { page.value = value }
   })
   const visibleTargets = computed(() => {
-    const first = (currentPage.value - 1) * TARGETS_PER_PAGE
-    return matchingTargets.value.slice(first, first + TARGETS_PER_PAGE)
+    const first = (currentPage.value - 1) * pageSize.value
+    return matchingTargets.value.slice(first, first + pageSize.value)
   })
 
   watch([targets, query], () => { page.value = 1 }, { flush: 'sync' })
 
-  return { targetQuery, targetMatchCount, currentPage, visibleTargets, pageSize: TARGETS_PER_PAGE }
+  return { targetQuery, targetMatchCount, currentPage, visibleTargets, pageSize }
 }

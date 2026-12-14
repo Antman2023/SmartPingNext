@@ -331,7 +331,21 @@ html.sidebar-open body {
 }
 
 .monitor-tile__status {
-  flex-shrink: 0;
+  flex: 0 0 10px;
+  height: 10px;
+  margin: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 0 4px color-mix(in srgb, currentColor 12%, transparent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .monitor-tile__status.status-chip--active {
+    animation: monitor-pulse 1.4s ease-in-out infinite alternate;
+  }
+  @keyframes monitor-pulse {
+    to { opacity: 0.45; }
+  }
 }
 
 .status-chip {

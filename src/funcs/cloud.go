@@ -2,6 +2,7 @@ package funcs
 
 import (
 	"context"
+	"errors"
 	"smartping/src/g"
 	"sync/atomic"
 
@@ -14,26 +15,30 @@ func StartCloudMonitor() {
 	StartCloudMonitorContext(context.Background())
 }
 
+var ErrCloudBusy = errors.New("cloud sync in progress")
+
 func StartCloudMonitorContext(ctx context.Context) {
-	if ctx.Err() != nil {
-		return
+	if err := SyncCloud(ctx); err != nil && ctx.Err() == nil {
+		// Transport errors can include a private endpoint URL.
+		logrus.Warn("[cloud] sync failed or already running")
+	}
+}
+
+func SyncCloud(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	if !atomic.CompareAndSwapInt32(&cloudMonitorRunning, 0, 1) {
-		logrus.Warn("[func:StartCloudMonitor] Previous cloud monitor still running, skip")
-		return
+		return ErrCloudBusy
 	}
 	defer atomic.StoreInt32(&cloudMonitorRunning, 0)
-
-	logrus.Info("[func:StartCloudMonitor] ", "starting run StartCloudMonitor ")
-	_, endpoint := g.CloudModeSnapshot()
-	if _, err := g.SaveCloudConfigContext(ctx, endpoint); err != nil {
-		if ctx.Err() != nil {
-			logrus.Info("[func:StartCloudMonitor] canceled")
-			return
-		}
-		g.SetCloudStatus(endpoint, "false")
-		logrus.Error("[func:StartCloudMonitor] Cloud Monitor Error", err)
-		return
+	mode, endpoint := g.CloudModeSnapshot()
+	if mode != "cloud" || endpoint == "" {
+		return errors.New("cloud mode is disabled")
 	}
-	logrus.Info("[func:StartCloudMonitor] ", "StartCloudMonitor finish ")
+	_, err := g.SaveCloudConfigContext(ctx, endpoint)
+	if err != nil && ctx.Err() == nil {
+		g.SetCloudFailure(endpoint, err)
+	}
+	return err
 }

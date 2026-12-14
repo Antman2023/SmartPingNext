@@ -79,6 +79,9 @@ func ValidateConfig(config Config) error {
 		if !validNodeIP(key) || !validNodeIP(member.Addr) || key != member.Addr {
 			return fmt.Errorf("Ping节点测试网络信息错误!(节点键与地址不一致 %s)", key)
 		}
+		if member.Order < 0 || member.Order > maxConfigNetworkNodes {
+			return fmt.Errorf("节点排序超出范围 %s", key)
+		}
 		canonical := normalizeIP(key)
 		if seenNodes[canonical] {
 			return fmt.Errorf("重复节点 IP %s", key)

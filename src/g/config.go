@@ -256,11 +256,82 @@ func ensureDatabaseIndexes(db *sql.DB) error {
 	return tx.Commit()
 }
 
+var (
+	ErrCloudInvalid = errors.New("invalid cloud config")
+	ErrCloudHTTP    = errors.New("cloud config returned non-200 status")
+)
+
+// CloudFailure reports only safe categories, never the URL or remote payload.
+func CloudFailure(err error) string {
+	var transport *url.Error
+	switch {
+	case errors.Is(err, ErrCloudInvalid):
+		return "cloud_invalid"
+	case errors.Is(err, ErrCloudHTTP):
+		return "cloud_http"
+	case errors.As(err, &transport):
+		return "cloud_network"
+	default:
+		return "cloud_failed"
+	}
+}
+
 func SaveCloudConfig(url string) (Config, error) {
 	return SaveCloudConfigContext(context.Background(), url)
 }
 
 func SaveCloudConfigContext(ctx context.Context, url string) (Config, error) {
+	config, err := downloadCloudConfig(ctx, url)
+	if err != nil {
+		return config, err
+	}
+	if err := applyCloudConfigContext(ctx, config, url); err != nil {
+		return config, err
+	}
+	return config, nil
+}
+
+// CheckCloudConfig downloads and validates the same candidate as a sync,
+// without publishing it, writing files or changing sync timestamps.
+func CheckCloudConfig(ctx context.Context, endpoint string) error {
+	if err := validateMode(map[string]string{"Type": "cloud", "Endpoint": endpoint}); err != nil {
+		return err
+	}
+	downloaded, err := downloadCloudConfig(ctx, endpoint)
+	if err != nil {
+		return err
+	}
+	current, err := ConfigSnapshotContext(ctx)
+	if err != nil {
+		return err
+	}
+	if err := ValidateConfig(cloudCandidate(current, downloaded, endpoint)); err != nil {
+		return ErrCloudInvalid
+	}
+	return nil
+}
+
+func cloudCandidate(current, downloaded Config, endpoint string) Config {
+	published := downloaded
+	published.Mode = make(map[string]string, len(downloaded.Mode)+4)
+	for key, value := range downloaded.Mode {
+		published.Mode[key] = value
+	}
+	published.Name = current.Name
+	published.Addr = current.Addr
+	published.Ver = current.Ver
+	published.Port = current.Port
+	published.Password = current.Password
+	published.Mode["LastSuccTime"] = time.Now().Format("2006-01-02 15:04:05")
+	published.Mode["Status"] = "true"
+	published.Mode["Endpoint"] = endpoint
+	published.Mode["Type"] = "cloud"
+	delete(published.Mode, "EndpointConfigured")
+	delete(published.Mode, "LastError")
+	return published
+}
+
+func downloadCloudConfig(ctx context.Context, url string) (Config, error) {
 	config := Config{}
 	if err := ctx.Err(); err != nil {
 		return config, err
@@ -279,7 +350,7 @@ func SaveCloudConfigContext(ctx context.Context, url string) (Config, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return config, errors.New("cloud config returned non-200 status")
+		return config, ErrCloudHTTP
 	}
 	body, err := readCloudConfigHTTPResponseBodyContext(ctx, resp)
 	if err != nil {
@@ -288,15 +359,12 @@ func SaveCloudConfigContext(ctx context.Context, url string) (Config, error) {
 	err = json.Unmarshal(body, &config)
 	if err != nil {
 		config.Name = string(body)
-		return config, err
+		return config, fmt.Errorf("%w: %w", ErrCloudInvalid, err)
 	}
 	if config.Mode == nil {
 		config.Mode = map[string]string{}
 	}
 	if err := ctx.Err(); err != nil {
-		return config, err
-	}
-	if err := applyCloudConfigContext(ctx, config, url); err != nil {
 		return config, err
 	}
 	return config, nil
@@ -625,7 +693,7 @@ func normalizeConfig(config Config) Config {
 	return config
 }
 
-func SetCloudStatus(endpoint string, status string) {
+func SetCloudFailure(endpoint string, err error) {
 	CfgLock.Lock()
 	defer CfgLock.Unlock()
 	if Cfg.Mode["Type"] != "cloud" || Cfg.Mode["Endpoint"] != endpoint {
@@ -635,7 +703,8 @@ func SetCloudStatus(endpoint string, status string) {
 	for key, value := range Cfg.Mode {
 		mode[key] = value
 	}
-	mode["Status"] = status
+	mode["Status"] = "false"
+	mode["LastError"] = CloudFailure(err)
 	Cfg.Mode = mode
 }
 
@@ -695,22 +764,9 @@ func applyCloudConfigContext(ctx context.Context, downloaded Config, endpoint st
 		return errors.New("cloud configuration changed while request was in flight")
 	}
 
-	published := downloaded
-	published.Mode = make(map[string]string, len(downloaded.Mode)+4)
-	for key, value := range downloaded.Mode {
-		published.Mode[key] = value
-	}
-	published.Name = current.Name
-	published.Addr = current.Addr
-	published.Ver = current.Ver
-	published.Port = current.Port
-	published.Password = current.Password
-	published.Mode["LastSuccTime"] = time.Now().Format("2006-01-02 15:04:05")
-	published.Mode["Status"] = "true"
-	published.Mode["Endpoint"] = endpoint
-	published.Mode["Type"] = "cloud"
+	published := cloudCandidate(current, downloaded, endpoint)
 	if err := ValidateConfig(published); err != nil {
-		return fmt.Errorf("invalid cloud config: %w", err)
+		return fmt.Errorf("%w: %w", ErrCloudInvalid, err)
 	}
 	unchanged := cloudConfigEqual(current, published)
 	if err := ctx.Err(); err != nil {
@@ -739,6 +795,7 @@ func markCloudSyncSuccessContext(ctx context.Context, endpoint, lastSuccess stri
 	mode := cloneStringMap(Cfg.Mode)
 	mode["Status"] = "true"
 	mode["LastSuccTime"] = lastSuccess
+	delete(mode, "LastError")
 	Cfg.Mode = mode
 	return nil
 }
@@ -749,6 +806,7 @@ func cloudConfigEqual(left, right Config) bool {
 	for _, config := range []*Config{&left, &right} {
 		delete(config.Mode, "LastSuccTime")
 		delete(config.Mode, "Status")
+		delete(config.Mode, "LastError")
 	}
 	return reflect.DeepEqual(left, right)
 }

@@ -1,4 +1,4 @@
-import request, { proxyRequestConfig } from './index'
+import request, { proxyRequestConfig, type ApiRequestConfig } from './index'
 import type { Config } from '@/types'
 import { ApiError } from '@/utils/error'
 import { normalizeConfigResponse } from '@/utils/configResponse'
@@ -47,6 +47,18 @@ export const fetchConfig = async (signal?: AbortSignal): Promise<Config> => {
 export const fetchProxyConfig = async (url: string, signal?: AbortSignal): Promise<Config> => {
   const params = new URLSearchParams({ g: `${url}/api/config.json` })
   return validateConfigResponse(await request.get<unknown, unknown>(`/proxy.json?${params.toString()}`, proxyRequestConfig(signal)))
+}
+
+export async function cloudAction(action: 'test' | 'sync', password: string, endpoint: string, signal: AbortSignal) {
+  const options: ApiRequestConfig = { signal, timeout: 30000, validateBusinessStatus: false }
+  const result = await request.post<unknown, { status: string; error?: string }>(
+    '/cloud.json', new URLSearchParams({ action, password, endpoint }),
+    options
+  )
+  if (result?.status === 'true') return 'success'
+  if (result?.error === 'cloud_busy') return 'busy'
+  if (result?.status === 'false' && !result.error) return 'password'
+  return result?.error || 'failed'
 }
 
 export const saveConfig = async (

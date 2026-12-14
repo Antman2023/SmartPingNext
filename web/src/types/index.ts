@@ -1,5 +1,6 @@
 // 配置相关类型
 export interface NetworkMember {
+  Order?: number
   Name: string
   Addr: string
   Smartping: boolean

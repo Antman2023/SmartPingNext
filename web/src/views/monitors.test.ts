@@ -749,7 +749,7 @@ for (const name of ['DashboardView', 'ReverseView']) {
     targets.value.forEach((target, index) => {
       assert.equal(target.chartData, loaded[index])
       assert.equal(target.error, true)
-      assert.equal(view.getStatusClass(target), 'status-chip--danger')
+      assert.equal(view.getStatusClass(target), 'status-chip--warning')
       assert.equal(view.getStatusText(target), 'common.refreshFailed')
     })
     assert.equal(view.loadedTargets.value, 0)
@@ -1030,3 +1030,20 @@ for (const name of ['DashboardView', 'ReverseView']) {
     assert.equal(view.isRefreshing.value, false)
   })
 }
+
+test('switching page size keeps the first visible node in view and search resets the page', () => {
+  const targets = vue.ref(Array.from({ length: 100 }, (_, i) => String(i)))
+  const identity = (value: string) => value
+  const list = useMonitorTargetList(targets, identity, identity, identity)
+  list.currentPage.value = 4
+  assert.equal(list.visibleTargets.value[0], '36')
+  list.pageSize.value = 24
+  assert.equal(list.currentPage.value, 2)
+  assert.ok(list.visibleTargets.value.includes('36'))
+  list.pageSize.value = 96
+  assert.equal(list.visibleTargets.value.length, 96)
+  list.currentPage.value = 2
+  list.targetQuery.value = '8'
+  assert.equal(list.currentPage.value, 1)
+  assert.equal(list.visibleTargets.value.length, 19)
+})

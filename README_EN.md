@@ -197,6 +197,20 @@ node scripts/sync-embed.mjs
 
 Rebuild the backend afterward. Configure your reverse proxy to forward requests under `/smartping/` to SmartPing with that prefix removed (for example, `/smartping/api/config.json` becomes `/api/config.json`). Frontend routes and static assets use the base path specified at build time.
 
+### Monitoring and node order
+
+Forward and reverse monitoring share a browser preference of 12, 24, 36, 48 or 96 targets per page. The status dots indicate loading (blue), loaded (green), stale data after a failed refresh (orange) or load failure (red). Hover for details. Link health is separate.
+
+In Settings, drag the node number, move a node with the arrows or sort by name or IP. Save with the configuration password. Nodes appear in ascending order of the optional positive integer `Network[address].Order`, followed by unranked nodes. Reset removes ranks. Display order leaves the `Ping` array and topology rules intact.
+
+### Cloud configuration
+
+1. Choose Cloud in Settings and enter the HTTPS URL of the JSON file. Its `Network` must contain the local IP.
+2. Enter the configuration password above and select Test connection. The server downloads and validates without applying changes. Re-enter the password for each operation.
+3. Save to enable automatic sync every minute or select Sync now after saving. Refresh status shows the last successful sync or error. Cloud settings replace network, map, access and probe settings while preserving the local name, address, port, version and password. Failures retain the current configuration. Switch to Local and save to stop synchronization.
+
+Configuration responses omit the cloud URL. When `Mode.EndpointConfigured` is the string `"true"`, leaving the URL blank keeps the stored address. Browser exports are local snapshots without the cloud URL.
+
 ### IPv6 configuration
 
 - Enter a bare address such as `2001:db8::1`. Use the same spelling for the `Network` key, `Addr`, and corresponding Ping and topology references. Map probes also accept IPv6. Omit brackets, ports, zone identifiers and IPv4-mapped addresses.
@@ -272,6 +286,7 @@ SmartPingNext is designed as a lightweight tool. Even in multi-node mutual-PING 
 | `/api/alert.json` | GET | Get alert logs |
 | `/api/mapping.json` | GET | Get map latency data |
 | `/api/tools.json` | GET | Online diagnostics |
+| `/api/cloud.json` | POST | Password-protected cloud check or sync (form fields `password`, `action=test/sync`, optional `endpoint` for tests) |
 | `/api/saveconfig.json` | POST | Save configuration |
 | `/api/proxy.json` | GET | Proxy access to remote nodes |
 

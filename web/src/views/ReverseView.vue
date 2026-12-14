@@ -76,7 +76,7 @@
             <MonitorTargetToolbar
               v-model:query="targetQuery"
               v-model:page="currentPage"
-              :page-size="pageSize"
+              v-model:page-size="pageSize"
               :total="targetMatchCount"
               :disabled="configLoading"
             />
@@ -102,9 +102,13 @@
                       {{ displayName(config?.Name || 'SmartPingNext') }}
                     </h3>
                   </div>
-                  <span class="status-chip monitor-tile__status" :class="getStatusClass(target)">
-                    {{ getStatusText(target) }}
-                  </span>
+                  <span
+                    class="monitor-tile__status"
+                    role="img"
+                    :class="getStatusClass(target)"
+                    :title="getStatusText(target)"
+                    :aria-label="getStatusText(target)"
+                  />
                 </div>
 
                 <div class="monitor-tile__body">
@@ -571,6 +575,7 @@ const getStatusClass = (target: ReverseTarget) => {
   if (target.loading) {
     return 'status-chip--active'
   }
+  if (target.error && target.chartData) return 'status-chip--warning'
   if (target.error || !target.chartData) {
     return 'status-chip--danger'
   }

@@ -1,7 +1,7 @@
 <template>
   <div
     ref="configRoot"
-    v-loading="loadingConfig || saving"
+    v-loading="loadingConfig || saving || cloudBusy"
     :element-loading-text="saving ? $t('common.saving') : $t('common.loading')"
     class="page-shell config-view"
   >
@@ -78,9 +78,9 @@
             <el-input
               v-model="password"
               type="password"
-              :disabled="!configReady || saving || importExportBusy || !isDirty"
+              :disabled="!configReady || saving || importExportBusy || (!isDirty && !cloudMode)"
               :placeholder="$t('common.password')"
-              @keyup.enter="handleSave"
+              @keyup.enter="isDirty && handleSave()"
             />
             <el-button
               type="primary"
@@ -101,6 +101,47 @@
             <el-icon><Warning /></el-icon>
             <span>{{ validationIssueMessage }}</span>
           </div>
+        </section>
+
+        <section class="surface-panel config-view__stack">
+          <div class="surface-panel__header">
+            <h2 class="surface-panel__title">{{ $t('config.mode') }}</h2>
+            <div class="mode-options">
+              <label v-for="mode in ['local', 'cloud']" :key="mode">
+                <input
+                  type="radio" name="mode" :checked="(formConfig.Mode.Type || 'local') === mode"
+                  :disabled="!configReady" @change="formConfig.Mode.Type = mode" />
+                {{ mode === 'local' ? $t('config.local') : $t('config.cloud') }}
+              </label>
+            </div>
+          </div>
+          <template v-if="cloudMode">
+            <label for="cloud-url">{{ $t('config.endpoint') }}</label>
+            <el-input
+              id="cloud-url" v-model.trim="formConfig.Mode.Endpoint" type="password"
+              autocomplete="new-password" show-password
+              :placeholder="formConfig.Mode.EndpointConfigured === 'true' ? $t('config.keepEndpoint') : 'https://…/config.json'" />
+            <p class="surface-panel__description">{{ $t('config.cloudHint') }}</p>
+            <div v-if="!isDirty" role="status">
+              {{ cloudStatus }}
+              <div class="surface-panel__description">
+                {{ $t('config.lastSuccess') }} · {{ formConfig.Mode.LastSuccTime || '—' }}
+              </div>
+            </div>
+            <p class="surface-panel__description">{{ $t('config.cloudPassword') }}</p>
+            <div class="control-row">
+              <el-button
+                size="small" :disabled="!configReady || importExportBusy || saving"
+                @click="runCloud('test')">{{ $t('config.testCloud') }}</el-button>
+              <el-button
+                size="small" :disabled="!configReady || isDirty || importExportBusy || saving"
+                @click="runCloud('sync')">{{ $t('config.syncNow') }}</el-button>
+              <el-button
+                size="small" :disabled="!configReady || isDirty || importExportBusy || saving"
+                @click="loadConfig">{{ $t('config.refreshStatus') }}</el-button>
+            </div>
+            <p class="surface-panel__description">{{ $t('config.cloudExport') }}</p>
+          </template>
         </section>
 
         <section id="config-base-settings" class="surface-panel" tabindex="-1">
@@ -140,7 +181,7 @@
           </div>
         </section>
 
-        <section class="surface-panel">
+        <section class="surface-panel" :inert="cloudMode">
           <div class="surface-panel__header">
             <div>
               <h2 class="surface-panel__title">{{ $t('config.baseConfig') }}</h2>
@@ -266,7 +307,7 @@
         </section>
       </div>
 
-      <div class="config-view__main">
+      <div class="config-view__main" :inert="cloudMode">
         <section id="config-network-settings" class="surface-panel" tabindex="-1">
           <div class="surface-panel__header">
             <div>
@@ -278,8 +319,28 @@
             <el-button :disabled="!configReady" @click="showAddNode">{{ $t('config.addNode') }}</el-button>
           </div>
 
+          <div class="control-row node-sort">
+            <span>{{ $t('config.sortNodes') }}</span>
+            <el-button size="small" @click="sortNodes('Name')">{{ $t('config.nodeName') }}</el-button>
+            <el-button size="small" @click="sortNodes('Addr')">IP</el-button>
+            <el-button size="small" @click="sortNodes('reset')">{{ $t('config.resetOrder') }}</el-button>
+          </div>
           <div class="table-scroll">
-            <el-table :data="networkList" stripe style="width: 100%">
+            <el-table :data="networkList" row-key="Addr" stripe style="width: 100%">
+              <el-table-column :label="$t('config.order')" width="145">
+                <template #default="{ row, $index }">
+                  <div class="order-controls" @dragover.prevent @drop.prevent="moveNode(dragAddress, $index)">
+                    <span
+                      draggable="true" :title="$t('config.dragNode')"
+                      @dragstart="dragAddress = row.Addr" @dragend="dragAddress = ''">⠿ {{ $index + 1 }}</span>
+                    <button
+                      v-for="(position, i) in [0, $index - 1, $index + 1, networkList.length - 1]"
+                      :key="i" type="button" :disabled="i < 2 ? !$index : $index === networkList.length - 1"
+                      :aria-label="moveLabels[i]" :title="moveLabels[i]"
+                      @click="moveNode(row.Addr, position)">{{ ['⤒','↑','↓','⤓'][i] }}</button>
+                  </div>
+                </template>
+              </el-table-column>
               <el-table-column prop="Name" :label="$t('config.nodeName')" min-width="140" />
               <el-table-column prop="Addr" :label="$t('config.nodeIP')" min-width="150" />
               <el-table-column label="SmartPing" width="110">
@@ -622,9 +683,10 @@ import {
 } from 'element-plus'
 import TargetSelectionToolbar from '@/components/common/TargetSelectionToolbar.vue'
 import { useConfigStore } from '@/stores/config'
+import { orderedNodes } from '@/utils/configResponse'
 import { createConfigDraft } from '@/utils/configDraft'
 import { isRequestCanceled } from '@/api'
-import { getConfigUrl, verifyConfigPassword, type PasswordVerificationResult } from '@/api/config'
+import { cloudAction, getConfigUrl, verifyConfigPassword, type PasswordVerificationResult } from '@/api/config'
 import {
   CONFIG_LIMITS,
   isValidNodeIP,
@@ -648,7 +710,8 @@ const savedSnapshot = ref('')
 const saving = ref(false)
 const exporting = ref(false)
 const importing = ref(false)
-const importExportBusy = computed(() => exporting.value || importing.value)
+const cloudBusy = ref(false)
+const importExportBusy = computed(() => exporting.value || importing.value || cloudBusy.value)
 let isUnmounted = false
 let configRequestId = 0
 let saveAbortController: AbortController | null = null
@@ -669,6 +732,20 @@ const formConfig = createConfigDraft({
   Authiplist: ''
 })
 
+const cloudMode = computed(() => formConfig.Mode.Type === 'cloud')
+function cloudFailure(code: string | undefined, fallback: string) {
+  if (code === 'cloud_invalid') return t('config.cloudInvalid')
+  if (code === 'cloud_http') return t('config.cloudHTTP')
+  if (code === 'cloud_network') return t('config.cloudNetwork')
+  return fallback
+}
+
+const cloudStatus = computed(() => {
+  if (formConfig.Mode.Status === 'true') return t('config.syncSuccess')
+  if (formConfig.Mode.Status === 'false') return cloudFailure(formConfig.Mode.LastError, t('config.syncFailed'))
+  return t('config.pending')
+})
+
 type NetworkListItem = {
   _original: NetworkMember
   Name: string
@@ -684,7 +761,7 @@ const networkList = computed(() => {
     return []
   }
 
-  return Object.entries(formConfig.Network).map(([addr, network]) => ({
+  return orderedNodes(formConfig.Network).map(([addr, network]) => ({
     _original: network,
     Name: network.Name,
     Addr: addr,
@@ -694,6 +771,31 @@ const networkList = computed(() => {
     isSelf: addr === formConfig.Addr
   }))
 })
+
+const moveLabels = computed(() => [t('config.first'), t('config.up'), t('config.down'), t('config.last')])
+const dragAddress = ref('')
+function setOrder(rows: NetworkListItem[]) {
+  if (!configReady.value || saving.value || isUnmounted) return
+  rows.forEach((row, index) => { row._original.Order = index + 1 })
+}
+
+function moveNode(addr: string, to: number) {
+  const rows = [...networkList.value]
+  const from = rows.findIndex((node) => node.Addr === addr)
+  if (from < 0 || from === to || to < 0 || to >= rows.length) return
+  rows.splice(to, 0, rows.splice(from, 1)[0]!)
+  setOrder(rows)
+}
+
+function sortNodes(key: 'Name' | 'Addr' | 'reset') {
+  if (!configReady.value || saving.value || isUnmounted) return
+  if (key === 'reset') {
+    networkList.value.forEach((node) => { delete node._original.Order })
+    return
+  }
+  const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
+  setOrder([...networkList.value].sort((a, b) => collator.compare(a[key], b[key])))
+}
 
 const smartpingCount = computed(() => networkList.value.filter((node) => node.Smartping).length)
 const provinceCount = computed(() => Object.keys(formConfig.Chinamap || {}).length)
@@ -727,6 +829,7 @@ const validationErrorFor = (...keys: string[]) => {
 }
 
 const validationTargetIds: Record<string, string> = {
+  'config.validationCloudEndpoint': 'cloud-url',
   'config.validationTimeout': 'config-timeout',
   'config.validationArchive': 'config-archive',
   'config.validationRefresh': 'config-refresh',
@@ -936,7 +1039,12 @@ const loadConfig = async () => {
     }
 
     closeEditingDialogs()
-    Object.assign(formConfig, createConfigDraft(JSON.parse(JSON.stringify(cfg)) as Config))
+    const draft = JSON.parse(JSON.stringify(cfg)) as Config
+    // Restore the server's default key order under the optional display ranks.
+    if (Object.values(draft.Network).some((node) => node.Order)) {
+      draft.Network = Object.fromEntries(Object.keys(draft.Network).sort().map((addr) => [addr, draft.Network[addr]!]))
+    }
+    Object.assign(formConfig, createConfigDraft(draft))
     configLoaded.value = true
     validationAttempted.value = false
     savedSnapshot.value = serializeConfig(formConfig)
@@ -977,6 +1085,8 @@ const normalizeImportedConfig = (value: unknown): Record<string, unknown> | null
   for (const [addr, rawMember] of Object.entries(value.Network)) {
     if (
       !isRecord(rawMember) ||
+      (rawMember.Order !== undefined && (typeof rawMember.Order !== 'number' ||
+        !Number.isInteger(rawMember.Order) || rawMember.Order < 0 || rawMember.Order > CONFIG_LIMITS.networkNodes)) ||
       typeof rawMember.Name !== 'string' ||
       typeof rawMember.Addr !== 'string' ||
       (rawMember.Smartping !== undefined && typeof rawMember.Smartping !== 'boolean') ||
@@ -1037,6 +1147,42 @@ const normalizeImportedConfig = (value: unknown): Record<string, unknown> | null
   }
 }
 
+async function runCloud(action: 'test' | 'sync') {
+  if (!cloudMode.value || isUnmounted || !configReady.value || saving.value ||
+      importExportBusy.value || (action === 'sync' && isDirty.value)) return
+  if (!password.value) {
+    ElMessage.warning(t('common.pleaseEnterPassword'))
+    return
+  }
+  if (action === 'test' && !formConfig.Mode.Endpoint && formConfig.Mode.EndpointConfigured !== 'true') {
+    ElMessage.warning(t('config.validationCloudEndpoint'))
+    return
+  }
+  const controller = new AbortController()
+  saveAbortController = controller
+  cloudBusy.value = true
+  const syncing = action === 'sync'
+  const failure = syncing ? t('config.syncFailed') : t('config.testFailed')
+  try {
+    const result = await cloudAction(action, password.value, formConfig.Mode.Endpoint || '', controller.signal)
+    if (isUnmounted) return
+    if (result === 'success') ElMessage.success(syncing ? t('config.syncSuccess') : t('config.testSuccess'))
+    else if (result === 'password') ElMessage.error(t('common.passwordError'))
+    else if (result === 'busy') ElMessage.warning(t('config.syncBusy'))
+    else ElMessage.error(cloudFailure(result, failure))
+    if (syncing && !isDirty.value && result !== 'password' && result !== 'busy') {
+      cloudBusy.value = false
+      await loadConfig()
+    }
+  } catch (error) {
+    if (!isUnmounted && !isRequestCanceled(error)) ElMessage.error(failure)
+  } finally {
+    if (saveAbortController === controller) saveAbortController = null
+    cloudBusy.value = false
+    password.value = ''
+  }
+}
+
 const handleSave = async () => {
   if (isUnmounted || !configReady.value || saving.value || importExportBusy.value) {
     return
@@ -1060,7 +1206,18 @@ const handleSave = async () => {
   try {
     await configStore.saveConfig(submittedConfig, password.value, controller.signal)
     if (!isUnmounted) {
-      savedSnapshot.value = submittedSnapshot
+      if (submittedConfig.Mode.Endpoint || submittedConfig.Mode.Type === 'local') {
+        const mode = submittedConfig.Mode
+        if (mode.Endpoint) {
+          delete mode.Endpoint
+          mode.EndpointConfigured = 'true'
+        }
+        delete mode.Status
+        delete mode.LastError
+        delete mode.LastSuccTime
+        if (currentSnapshot.value === submittedSnapshot) formConfig.Mode = { ...mode }
+      }
+      savedSnapshot.value = serializeConfig(submittedConfig)
       validationAttempted.value = false
       ElMessage.success(t('common.saveSuccess'))
     }
@@ -1113,6 +1270,9 @@ const handleExport = async () => {
     const exportConfig = JSON.parse(JSON.stringify(formConfig)) as Record<string, unknown>
     delete exportConfig.Password
     delete exportConfig.Ver
+    if (cloudMode.value || formConfig.Mode.EndpointConfigured || formConfig.Mode.Endpoint) {
+      exportConfig.Mode = { Type: 'local' }
+    }
 
     const blob = new Blob([JSON.stringify(exportConfig, null, 2)], { type: 'application/json' })
     const url = URL.createObjectURL(blob)
@@ -1375,7 +1535,7 @@ const saveEditNode = () => {
     formConfig.Network[newAddr] = nodeData
     delete formConfig.Network[oldAddr]
 
-    for (const [, member] of Object.entries(formConfig.Network)) {
+    for (const [, member] of orderedNodes(formConfig.Network)) {
       const pingIndex = member.Ping.indexOf(oldAddr)
       if (pingIndex !== -1) {
         member.Ping[pingIndex] = newAddr
@@ -1394,7 +1554,7 @@ const saveEditNode = () => {
       formConfig.Name = newName
     }
   } else {
-    for (const [, member] of Object.entries(formConfig.Network)) {
+    for (const [, member] of orderedNodes(formConfig.Network)) {
       for (const topology of member.Topology) {
         if (topology.Addr === oldAddr) {
           topology.Name = newName
@@ -1424,7 +1584,7 @@ const editPingConfig = (row: NetworkListItem) => {
   pingTargetQuery.value = ''
   const currentPingTargets = new Set(session.node.Ping)
 
-  pingTargetList.value = Object.entries(formConfig.Network)
+  pingTargetList.value = orderedNodes(formConfig.Network)
     .map(([addr, network]) => ({
       _original: network,
       Name: network.Name,
@@ -1471,7 +1631,7 @@ const editTopoConfig = (row: NetworkListItem) => {
     return Number.isFinite(parsed) ? Math.min(Math.max(parsed, min), max) : fallback
   }
 
-  topoTargetList.value = Object.entries(formConfig.Network)
+  topoTargetList.value = orderedNodes(formConfig.Network)
     .filter(([addr]) => addr !== row.Addr)
     .map(([addr, network]) => {
       const current = currentTopologies.get(addr)
@@ -1843,6 +2003,24 @@ onUnmounted(() => {
 @media (max-width: 1320px) {
   .config-view__grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+.mode-options { display: flex; gap: 12px; font-size: 14px; }
+[inert] { opacity: .65; }
+.node-sort { margin-bottom: 12px; font-size: 13px; }
+.order-controls {
+  display: flex;
+  align-items: center;
+  span { cursor: grab; flex: 1; }
+  button {
+    cursor: pointer;
+    background: transparent;
+    border: 0;
+    color: inherit;
+    padding: 5px 3px;
+    font-size: 16px;
+    &:hover { color: var(--color-primary); }
+    &:disabled { opacity: .3; cursor: default; }
   }
 }
 </style>
