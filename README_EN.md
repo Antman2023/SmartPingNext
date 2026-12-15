@@ -36,9 +36,11 @@ docker run -d \
   pathletboy/smartping-next:latest
 ```
 
-To pin a version, replace `latest` with [`v1.9.0`](https://github.com/Antman2023/SmartPingNext/releases/tag/v1.9.0). Alternatively, run `docker compose up -d` from the repository root. The included [Compose file](./docker-compose.yml) publishes port 8899 on all host interfaces by default.
+To pin a version, replace `latest` with [`v1.9.2`](https://github.com/Antman2023/SmartPingNext/releases/tag/v1.9.2). Alternatively, run `docker compose up -d` from the repository root. The included [Compose file](./docker-compose.yml) publishes port 8899 on all host interfaces by default.
 
 To build a local image, run `docker build -t smartping-next:local .` from the repository root and replace the image name in the run command with `smartping-next:local`.
+
+For IPv6 targets, see [Docker dual-stack networking](#docker-dual-stack-networking).
 
 ### Download Release
 
@@ -82,6 +84,10 @@ Open the gear in the top right and choose **Standard** or **Compact** under **In
 
 Dots indicate loading status. Blue means loading, green means loaded, orange means the last chart remains after a failed refresh, and red means loading failed. Use the latency and loss curves to assess link quality.
 
+The **Load Failed** count appears only when chart data fails to load or refresh. A valid result with 100% packet loss still counts as loaded.
+
+Switching probes keeps the list and addresses configured on the server you opened. The selected probe stays highlighted even if it reports its own address as `127.0.0.1`. For checks between hosts, use addresses reachable from the other probes. Loopback always refers to the host originating the check.
+
 In Settings, drag the handle beside a node number, use the number menu to move a node or sort by name or IP. Save with the configuration password. Nodes appear in ascending order of the optional positive integer `Network[address].Order`, followed by unranked nodes. Reset removes ranks. Display order leaves the `Ping` array and topology rules intact.
 
 ## IPv6 configuration
@@ -89,6 +95,27 @@ In Settings, drag the handle beside a node number, use the number menu to move a
 - Enter a bare address such as `2001:db8::1`. Use the same spelling for the `Network` key, `Addr`, and corresponding Ping and topology references. Map probes also accept IPv6. Omit brackets, ports, zone identifiers and IPv4-mapped addresses.
 - Use brackets in browser URLs, for example `http://[2001:db8::1]:8899/`. The UI adds them automatically for remote requests.
 - Replace the documentation address with a reachable host. The host or container needs IPv6 connectivity, raw socket privileges, and a network that permits ICMPv6 echo and error messages.
+
+### Docker dual-stack networking
+
+The default bridge typically assigns IPv4 only. Publishing the web port does not add an outbound IPv6 route. Confirm the host can reach the target over IPv6, then choose one of the following options.
+
+**Dual-stack bridge** (Docker Engine 27+). The [IPv6 override](./docker-compose.ipv6.yml) enables IPv6 on the project network while keeping IPv4, ports and volumes. For a new deployment, run these commands in the repository root.
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.ipv6.yml config
+docker compose -f docker-compose.yml -f docker-compose.ipv6.yml up -d
+docker exec smartping ip -6 addr
+docker exec smartping ip -6 route
+```
+
+If an existing IPv4 network needs recreation, back up your data and plan for downtime. Run `docker compose down` in the original project without `-v` to retain named volumes, then run the commands above. Specify both files for future updates.
+
+For `docker run`, first run `docker network create --ipv6 smartping-dual`. Add `--network smartping-dual` to the quick start command and keep its port mapping.
+
+**Linux host networking**. Alternatively, replace `-p 127.0.0.1:8899:8899` in the quick start command with `--network host`. The container shares the host network and port mappings no longer apply. Check that port 8899 is free and restrict access to the management interface.
+
+**Troubleshooting**. Check for a non-loopback IPv6 address and a default route inside the container. If bridge creation fails because the `ip6tables` filter table is unavailable, check IPv6 support in the host kernel and Docker firewall backend. If probes still fail, check IPv6 forwarding, routing or NAT, ICMPv6 rules and the container’s `NET_RAW` capability.
 
 ## Cloud configuration
 

@@ -1,3 +1,4 @@
+import { useMonitorAgents } from '../composables/useMonitorAgents.js'
 import { nodeEndpoint } from '../utils/nodeEndpoint.js'
 import { preloadAsync } from '../utils/preloadAsync.js'
 import assert from 'node:assert/strict'
@@ -45,6 +46,7 @@ interface Target {
   fromPort: number
 }
 interface MonitorSetup {
+  currentAgent: vue.Ref<string>
   agents: vue.Ref<Array<{ name: string; addr: string; loading: boolean }>>
   switchAgent: (agent: { name: string; addr: string; loading: boolean }) => Promise<void>
   refreshMonitor: () => Promise<void> | undefined
@@ -127,7 +129,7 @@ for (const name of ['DashboardView', 'ReverseView']) {
         }
       })
     }
-    const fetchConfig = t.mock.fn(async () => ({ Addr: '127.0.0.1', Base: { Refresh: 1 }, Network: {} }))
+    const fetchConfig = t.mock.fn(async (..._args: unknown[]) => ({ Addr: '127.0.0.1', Base: { Refresh: 1 }, Network: {} }))
     const document = { visibilityState: 'visible', addEventListener: t.mock.fn(), removeEventListener: t.mock.fn() }
     let unmount!: () => void
     const dependencies: Record<string, unknown> = {
@@ -139,6 +141,7 @@ for (const name of ['DashboardView', 'ReverseView']) {
       '@/components/common/MonitorChartSlot.vue': {},
       '@/components/common/MonitorRefreshControl.vue': {},
       '@/components/common/MonitorTargetToolbar.vue': {},
+      '@/composables/useMonitorAgents': { useMonitorAgents },
       '@/composables/useMonitorTargetList': { useMonitorTargetList },
       '@/components/charts/PingMiniChart.vue': {},
       '@/api': {
@@ -343,6 +346,44 @@ for (const name of ['DashboardView', 'ReverseView']) {
     assert.deepEqual([...dispatched].sort(), [...addresses].sort())
     assert.equal(view.loadedTargets.value, addresses.length)
     assert.equal(view.isRefreshing.value, false)
+  })
+
+  test(`${name}: remote loopback addresses never replace the entry server's probe list`, async (t) => {
+    const { view, targets, getPing, fetchConfig } = createView(t)
+    const local = '127.0.0.1'
+    const remote = '2001:db8::2'
+    const other = '192.0.2.3'
+    const node = (Addr: string, Ping: string[]) => ({ Name: Addr, Addr, Ping, Smartping: true })
+    const entry = { Addr: local, Port: 8899, Base: { Refresh: 1 }, Network: {
+      [local]: node(local, []), [remote]: node(remote, []), [other]: node(other, [])
+    } }
+    fetchConfig.mock.mockImplementation(async () => entry)
+    await view.loadConfig()
+    const [home, ipv6, ipv4] = view.agents.value
+    fetchConfig.mock.mockImplementationOnce(async () => ({
+      ...entry, Network: { [local]: node(local, [other]), [other]: node(other, [local]) }
+    }))
+    await view.switchAgent(ipv6!)
+    assert.equal(fetchConfig.mock.calls.at(-1)?.arguments[0], 'http://[2001:db8::2]:8899')
+    assert.equal(view.currentAgent.value, remote)
+    assert.equal(view.agents.value[1], ipv6)
+    assert.equal(targets.value.length, 1)
+    const expected = name === 'DashboardView'
+      ? ['http://[2001:db8::2]:8899', other]
+      : ['http://192.0.2.3:8899', local]
+    await view.refreshMonitor()
+    assert.equal(getPing.mock.callCount(), 2)
+    assert.deepEqual(Array.from(getPing.mock.calls.at(-1)!.arguments).slice(0, 2), expected)
+    await view.showDetail(targets.value[0]!)
+    assert.equal(getPing.mock.callCount(), 3)
+    assert.deepEqual(Array.from(getPing.mock.calls.at(-1)!.arguments).slice(0, 2), expected)
+    fetchConfig.mock.mockImplementationOnce(async () => { throw new Error('offline') })
+    await view.switchAgent(ipv4!)
+    assert.equal(view.currentAgent.value, remote)
+    assert.equal(ipv4!.loading, false)
+    await view.switchAgent(home!)
+    assert.equal(fetchConfig.mock.calls.at(-1)?.arguments.length, 1)
+    assert.equal(view.currentAgent.value, local)
   })
 
   test(`${name}: source callbacks reject loading, replaced and unmounted targets without closing detail`, async (t) => {

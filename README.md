@@ -36,9 +36,11 @@ docker run -d \
   pathletboy/smartping-next:latest
 ```
 
-要固定版本，可将 `latest` 换成 [`v1.9.0`](https://github.com/Antman2023/SmartPingNext/releases/tag/v1.9.0)。也可以在仓库根目录运行 `docker compose up -d`。仓库的 [Compose 文件](./docker-compose.yml) 默认在所有主机接口发布 8899 端口。
+要固定版本，可将 `latest` 换成 [`v1.9.2`](https://github.com/Antman2023/SmartPingNext/releases/tag/v1.9.2)。也可以在仓库根目录运行 `docker compose up -d`。仓库的 [Compose 文件](./docker-compose.yml) 默认在所有主机接口发布 8899 端口。
 
 如需自行构建镜像，在仓库根目录执行 `docker build -t smartping-next:local .`，将运行命令末尾的镜像名替换为 `smartping-next:local`。
+
+需要探测 IPv6 目标时，请先查看 [Docker 双栈网络](#docker-双栈网络)。
 
 ### 下载发布版
 
@@ -82,6 +84,10 @@ Windows 解压后运行 `smartping.exe`。程序在可执行文件旁创建 `con
 
 卡片圆点表示数据加载状态。蓝色表示加载中，绿色表示已加载，橙色表示刷新失败但保留上次曲线，红色表示加载失败。判断链路质量请查看延迟和丢包曲线。
 
+「加载失败」仅在图表数据未能加载或刷新时显示。即使丢包率为 100%，只要数据读取成功，仍计入「已加载」。
+
+切换探测节点时，右侧列表保留当前访问的服务器上配置的节点和地址。远端返回的本机地址可能也是 `127.0.0.1`，高亮仍指向你选中的节点。跨主机互相探测时，请使用对端可达的地址，回环地址只指向发起探测的主机。
+
 在「系统配置」中拖动序号旁的手柄，或点开序号菜单移动、置顶、置底。也可按名称或 IP 排序。输入配置密码保存后，节点按可选的 `Network[地址].Order` 正整数升序显示，未排序的节点排在后面。恢复默认会移除排序字段。展示顺序不改写 `Ping` 数组或拓扑规则。
 
 ## IPv6 配置
@@ -89,6 +95,27 @@ Windows 解压后运行 `smartping.exe`。程序在可执行文件旁创建 `con
 - 节点地址填写 `2001:db8::1` 这样的裸地址。配置文件中的 `Network` 键、`Addr` 和对应的 Ping、拓扑引用要使用相同写法。地图探测也接受 IPv6 地址。不要填写端口、方括号、接口区域标识或 IPv4 映射地址。
 - 浏览器访问节点时使用方括号，例如 `http://[2001:db8::1]:8899/`。界面会自动为远程节点请求添加方括号。
 - 示例地址仅用于文档。部署时请确认主机或容器能通过 IPv6 到达目标，进程有原始套接字权限，网络允许 ICMPv6 回显和差错报文。
+
+### Docker 双栈网络
+
+默认桥接网络通常只给容器分配 IPv4 地址。发布 Web 端口不会为容器增加 IPv6 出站路由。先确认宿主机能通过 IPv6 到达目标，再选一种部署方式。
+
+**使用双栈网桥**（Docker Engine 27+）。仓库中的 [IPv6 覆盖文件](./docker-compose.ipv6.yml) 在项目默认网络上启用 IPv6，保留原有 IPv4、端口和数据卷。新部署在仓库根目录执行
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.ipv6.yml config
+docker compose -f docker-compose.yml -f docker-compose.ipv6.yml up -d
+docker exec smartping ip -6 addr
+docker exec smartping ip -6 route
+```
+
+已有 IPv4 网络需要重建时，先备份并安排停机，在原 Compose 项目下执行 `docker compose down`，保留命名卷，再执行上面的命令。不要添加 `-v`。后续更新也要同时指定两个文件。
+
+若使用 `docker run`，先执行 `docker network create --ipv6 smartping-dual`，再在快速开始的运行命令中加入 `--network smartping-dual`，保留原端口映射。
+
+**Linux 主机网络**。也可将快速开始命令中的 `-p 127.0.0.1:8899:8899` 替换为 `--network host`，容器直接使用宿主机网络。此时端口映射不生效，请确认 8899 未被占用，并限制管理端口的访问来源。
+
+**排查**。检查容器是否有非回环 IPv6 地址和默认路由。创建网桥时若提示 `ip6tables` 的 `filter` 表不可用，请检查宿主机内核及 Docker 防火墙后端的 IPv6 支持。若已有路由但探测失败，请检查 IPv6 转发、出站路由或地址转换、ICMPv6 规则和容器的 `NET_RAW` 权限。
 
 ## 云端配置
 
