@@ -122,7 +122,9 @@
                 <div v-else class="reverse-view__agent-dot"></div>
                 <div class="list-row__text">
                   <span class="list-row__title" :title="displayName(agent.name)">{{ displayName(agent.name) }}</span>
-                  <span class="list-row__caption">{{ agent.addr }}</span>
+                  <span class="list-row__caption">
+                    {{ agent.addr }}<template v-if="agent.cloudLocal"> · {{ $t('config.cloudConfig') }}</template>
+                  </span>
                 </div>
               </div>
             </button>

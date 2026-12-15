@@ -1,4 +1,4 @@
-import { useMonitorAgents } from '../composables/useMonitorAgents.js'
+import { useMonitorAgents, type MonitorAgent } from '../composables/useMonitorAgents.js'
 import { nodeEndpoint } from '../utils/nodeEndpoint.js'
 import { preloadAsync } from '../utils/preloadAsync.js'
 import assert from 'node:assert/strict'
@@ -47,8 +47,8 @@ interface Target {
 }
 interface MonitorSetup {
   currentAgent: vue.Ref<string>
-  agents: vue.Ref<Array<{ name: string; addr: string; loading: boolean }>>
-  switchAgent: (agent: { name: string; addr: string; loading: boolean }) => Promise<void>
+  agents: vue.Ref<MonitorAgent[]>
+  switchAgent: (agent: MonitorAgent) => Promise<void>
   refreshMonitor: () => Promise<void> | undefined
   config: vue.Ref<{ Base: { Refresh: unknown } } | null>
   autoRefresh: vue.Ref<boolean>
@@ -348,6 +348,37 @@ for (const name of ['DashboardView', 'ReverseView']) {
     assert.equal(view.isRefreshing.value, false)
   })
 
+  test(`${name}: cloud sync keeps the entry server name only on its own row`, async (t) => {
+    const { view, fetchConfig } = createView(t)
+    const local = '127.0.0.1'
+    const remote = '2001:db8::2'
+    const entry = {
+      Name: 'Router', Addr: local, Port: 8899, Base: { Refresh: 1 }, Mode: { Type: 'cloud' },
+      Network: {
+        [local]: { Name: 'Singapore', Addr: local, Smartping: false, Ping: [] },
+        [remote]: { Name: 'Tokyo', Addr: remote, Smartping: true, Ping: [] }
+      }
+    }
+    fetchConfig.mock.mockImplementation(async () => entry)
+    await view.loadConfig()
+    const rows = () => Array.from(view.agents.value, agent => [agent.name, agent.cloudLocal])
+    assert.deepEqual(rows(), [['Router', true], ['Tokyo', false]])
+    await view.switchAgent(view.agents.value[1]!)
+    assert.equal(view.currentAgent.value, remote)
+    entry.Network[local].Name = 'Updated'
+    await view.switchAgent(view.agents.value[0]!)
+    assert.equal(view.currentAgent.value, local)
+    assert.deepEqual(rows(), [['Router', true], ['Tokyo', false]])
+    assert.equal(entry.Network[local].Name, 'Updated')
+    entry.Name = ' '
+    await view.loadConfig()
+    assert.deepEqual(rows()[0], ['Updated', true])
+    entry.Name = 'Router'
+    entry.Mode.Type = 'local'
+    await view.loadConfig()
+    assert.deepEqual(rows()[0], ['Updated', false])
+  })
+
   test(`${name}: remote loopback addresses never replace the entry server's probe list`, async (t) => {
     const { view, targets, getPing, fetchConfig } = createView(t)
     const local = '127.0.0.1'
@@ -389,7 +420,7 @@ for (const name of ['DashboardView', 'ReverseView']) {
   test(`${name}: source callbacks reject loading, replaced and unmounted targets without closing detail`, async (t) => {
     const { view, fetchConfig, unmount } = createView(t)
     await view.loadConfig()
-    view.agents.value = [{ name: 'remote', addr: '192.0.2.1', loading: false }]
+    view.agents.value = [{ name: 'remote', addr: '192.0.2.1', cloudLocal: false, loading: false }]
     const oldAgent = view.agents.value[0]!
     view.detailVisible.value = true
     view.configLoading.value = true

@@ -245,6 +245,7 @@ export default {
     last: 'Move to bottom',
     mode: 'Configuration source',
     local: 'Local',
+    cloudConfig: 'Cloud config',
     cloud: 'Cloud',
     endpoint: 'Cloud configuration URL',
     keepEndpoint: 'Saved URL · leave blank to keep',

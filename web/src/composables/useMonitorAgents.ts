@@ -1,11 +1,22 @@
 import { ref } from 'vue'
-import type { Config } from '../types/index.js'
+import type { Config, NetworkMember } from '../types/index.js'
 import { nodeEndpoint } from '../utils/nodeEndpoint.js'
 
 export interface MonitorAgent {
   addr: string
   name: string
+  cloudLocal: boolean
   loading: boolean
+}
+
+export function createMonitorAgent(cfg: Config, node: NetworkMember): MonitorAgent {
+  const cloudLocal = cfg.Mode?.Type === 'cloud' && node.Addr === cfg.Addr
+  return {
+    name: cloudLocal && cfg.Name?.trim() ? cfg.Name : node.Name,
+    addr: node.Addr,
+    cloudLocal,
+    loading: false
+  }
 }
 
 export function useMonitorAgents() {
@@ -28,7 +39,7 @@ export function useMonitorAgents() {
       localPort = cfg.Port
       agents.value = Object.values(cfg.Network)
         .filter(node => node.Smartping || node.Addr === localAddress)
-        .map(node => ({ name: node.Name, addr: node.Addr, loading: false }))
+        .map(node => createMonitorAgent(cfg, node))
       currentAgent.value = localAddress
     } else {
       currentAgent.value = agent.addr

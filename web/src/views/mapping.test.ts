@@ -1,3 +1,4 @@
+import { createMonitorAgent } from '../composables/useMonitorAgents.js'
 import { nodeEndpoint } from '../utils/nodeEndpoint.js'
 import { preserveLegendSelection } from '../utils/chartInteraction.js'
 import assert from 'node:assert/strict'
@@ -132,6 +133,7 @@ function createView(t: test.TestContext, validateResponses = false) {
     '@/utils/debounce': debounceExports,
     '@/stores/theme': { useThemeStore: () => theme },
     '@/utils/echartsMap': { echarts: { init, registerMap } },
+    '@/composables/useMonitorAgents': { createMonitorAgent },
     '@/utils/nodeEndpoint': { nodeEndpoint },
     '@/utils/format': { displayName: (name: string) => name, formatTime: () => '12:00' }
   }
@@ -642,6 +644,19 @@ test('refreshing the same map preserves the previous sample and timestamp on fai
   assert.equal(view.lastUpdatedAt.value, updatedAt)
   assert.equal(clear.mock.callCount(), 1)
   assert.equal(view.mappingError.value, true)
+})
+
+test('cloud map uses the local server name without changing the source address', async (t) => {
+  const { view, fetchConfig } = createView(t)
+  const Addr = '127.0.0.1'
+  fetchConfig.mock.mockImplementation(async () => ({
+    Addr, Name: 'Router', Port: 8899, Mode: { Type: 'cloud' },
+    Network: { [Addr]: { Addr, Name: 'Singapore', Smartping: true } }
+  }))
+  await view.loadConfig()
+  assert.equal(view.agents.value[0]?.name, 'Router')
+  assert.equal(view.currentAgent.value, Addr)
+  assert.equal(view.currentBaseUrl.value, '')
 })
 
 test('reloading configuration returns map requests to the local node', async (t) => {

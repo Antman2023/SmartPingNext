@@ -243,6 +243,7 @@ export default {
     last: '置底',
     mode: '运行模式',
     local: '本地',
+    cloudConfig: '云端配置',
     cloud: '云端',
     endpoint: '云配置地址',
     keepEndpoint: '已保存，留空沿用原地址',
