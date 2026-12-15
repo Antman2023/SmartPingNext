@@ -35,7 +35,6 @@
 
           <template v-else>
             <MonitorTargetToolbar
-              v-model:compact="compact"
               v-model:query="targetQuery"
               v-model:page="currentPage"
               v-model:page-size="pageSize"

@@ -1,8 +1,9 @@
 import { computed, ref, watch, type Ref } from 'vue'
+import { storeToRefs } from 'pinia'
+import { useMonitorDisplayStore } from '../stores/monitorDisplay.js'
 
 export const autoSize = 0
 export const monitorSizes = [autoSize, 10, 12, 16, 20, 24, 30, 36, 40, 48, 50, 96, -1]
-const densityKey = 'smartping.monitor.compact'
 const storageKey = 'smartping.monitor.pageSize'
 
 function readSize() {
@@ -66,15 +67,7 @@ export function useMonitorTargetList<T>(
   addressOf: (target: T) => string,
   displayName: (name: string) => string
 ) {
-  const compact = ref(false)
-  try {
-    compact.value = localStorage.getItem(densityKey) === 'true'
-  } catch { /* Storage may be disabled. */ }
-  watch(compact, (value) => {
-    try {
-      localStorage.setItem(densityKey, String(value))
-    } catch { /* Keep the current selection in memory. */ }
-  })
+  const { compact } = storeToRefs(useMonitorDisplayStore())
   const targetQuery = ref('')
   const query = computed(() => targetQuery.value.trim().toLowerCase())
   const matchingTargets = computed(() => {

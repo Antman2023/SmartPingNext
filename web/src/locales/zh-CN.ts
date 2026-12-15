@@ -117,6 +117,8 @@ export default {
     config: '系统配置',
     theme: '主题',
     language: '语言',
+    monitorLayout: '监控布局',
+    standardView: '普通模式',
     interfaceSettings: '界面设置',
     applicationHeader: '应用标题栏',
     primaryNavigation: '主导航',

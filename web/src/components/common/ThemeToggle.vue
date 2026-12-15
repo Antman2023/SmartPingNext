@@ -72,6 +72,28 @@
             </label>
           </div>
         </fieldset>
+        <fieldset class="settings-item settings-item--divided">
+          <legend class="settings-item__label">
+            <Monitor aria-hidden="true" />
+            <span>{{ $t('nav.monitorLayout') }}</span>
+          </legend>
+          <div class="settings-segments">
+            <label
+              v-for="option in densityOptions"
+              :key="option.label"
+              class="settings-segment"
+              :class="{ 'is-active': displayStore.compact === option.value }"
+            >
+              <input
+                v-model="displayStore.compact"
+                type="radio"
+                name="monitor-density"
+                :value="option.value"
+              />
+              <span class="settings-segment__content">{{ $t(option.label) }}</span>
+            </label>
+          </div>
+        </fieldset>
       </div>
     </Transition>
   </div>
@@ -82,6 +104,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { Setting, Brush, Monitor, Moon, Sunny, Promotion } from '@element-plus/icons-vue'
 import { useThemeStore, type ThemePreference } from '@/stores/theme'
 import { useLocaleStore, type LocaleCode } from '@/stores/locale'
+import { useMonitorDisplayStore } from '@/stores/monitorDisplay'
 import { useLocale } from '@/composables/useLocale'
 
 const themeOptions: Array<{ value: ThemePreference; label: string; icon: typeof Monitor }> = [
@@ -95,6 +118,12 @@ const localeOptions: Array<{ value: LocaleCode; label: string }> = [
   { value: 'en-US', label: 'EN' }
 ]
 
+const densityOptions = [
+  { value: false, label: 'nav.standardView' },
+  { value: true, label: 'common.compactView' }
+]
+
+const displayStore = useMonitorDisplayStore()
 const themeStore = useThemeStore()
 const localeStore = useLocaleStore()
 const { setLocale } = useLocale()
@@ -184,6 +213,8 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', handleDocument
   right: 0;
   z-index: 1200;
   width: min(300px, calc(100vw - 28px));
+  max-height: calc(100vh - var(--app-navbar-height) - 16px);
+  overflow-y: auto;
   padding: 8px;
   border: 1px solid var(--color-border-light);
   border-radius: var(--radius-md);

@@ -16,10 +16,6 @@
         </option>
       </select>
     </label>
-    <label class="monitor-size">
-      <input v-model="compact" type="checkbox" />
-      {{ $t('common.compactView') }}
-    </label>
     <nav v-if="effectiveSize > 0 && total > effectiveSize" :aria-label="$t('common.monitorTargetPages')">
       <el-pagination
         v-model:current-page="page"
@@ -42,7 +38,6 @@ import { useViewportCompact } from '@/composables/useViewportCompact'
 import { autoSize, monitorSizes } from '@/composables/useMonitorTargetList'
 
 const { isCompact: narrow } = useViewportCompact(640)
-const compact = defineModel<boolean>('compact', { required: true })
 const pageSize = defineModel<number>('pageSize', { required: true })
 const query = defineModel<string>('query', { required: true })
 const page = defineModel<number>('page', { required: true })
@@ -81,7 +76,7 @@ defineProps<{ total: number; effectiveSize: number; disabled: boolean }>()
 @media (max-width: 640px) {
   .monitor-target-toolbar {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-columns: minmax(0, 1fr) auto;
     gap: 6px;
   }
   .monitor-target-toolbar__search {

@@ -7,26 +7,25 @@
 </template>
 
 <script setup lang="ts">
-import { onErrorCaptured, watch } from 'vue'
+import { onErrorCaptured, watchEffect } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useRoute } from 'vue-router'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import { useLocale } from '@/composables/useLocale'
 import { useI18n } from 'vue-i18n'
+import { useConfigStore } from '@/stores/config'
+import { pageTitle } from '@/router/pageTitle'
 
-const { elementLocale, locale } = useLocale()
+const { elementLocale } = useLocale()
 const { t } = useI18n()
 const route = useRoute()
 
-watch(
-  [locale, () => route.meta.titleKey],
-  () => {
-    const titleKey = route.meta.titleKey
-    const title = titleKey ? t(titleKey) : 'SmartPingNext'
-    document.title = `${title} - SmartPingNext`
-  },
-  { immediate: true }
-)
+const configStore = useConfigStore()
+
+watchEffect(() => {
+  const key = route.meta.titleKey
+  document.title = pageTitle(key ? t(key) : '', configStore.config?.Name)
+})
 
 // 全局错误边界
 onErrorCaptured((error: Error, instance, info) => {
