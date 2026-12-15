@@ -73,7 +73,8 @@ Search by name or IP. Dashboard and Reverse share your page size and compact mod
 
 | Task | Suggested settings |
 | --- | --- |
-| Everyday monitoring | Start with 12 targets per page or select 16, 24, 36, 48 or 96 |
+| Everyday monitoring | The default is 12. Choose 10, 12, 16, 20, 24, 30, 36, 40, 48, 50 or 96 targets per page |
+| Fit the window | Choose **Auto** to fit complete rows. The page size adjusts as you resize the window, toggle the sidebar or switch compact mode |
 | Compare charts side by side | Try 16 per page. With **Compact** and 24 per page, a 1708 × 1311 viewport can fit four columns and six rows. Zoom and available space affect the layout |
 | Scroll through matches | Choose **All**. When the page contains more than 48 targets, only charts near the viewport render |
 

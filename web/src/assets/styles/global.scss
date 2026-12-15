@@ -284,14 +284,16 @@ html.sidebar-open body {
 .monitor-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-  // Prefer four legible columns until a fifth 300px chart fits.
-  grid-template-columns: repeat(auto-fit, minmax(clamp(260px, 21cqi, 300px), 1fr));
+  // Keep a separate fallback rule for Safari versions without container units.
+  @supports (width: 1cqi) {
+    grid-template-columns: repeat(auto-fit, minmax(clamp(260px, 21cqi, 300px), 1fr));
+  }
   gap: 16px;
 }
 
 .monitor-tile {
   position: relative;
-  padding: 16px 16px 12px;
+  padding: 14px 16px 12px;
   border-radius: var(--radius-lg);
   border: 1px solid var(--color-border-light);
   background:
@@ -679,4 +681,10 @@ html.sidebar-open body {
     max-width: 100%;
     overflow-x: auto;
   }
+}
+
+@supports not (color: color-mix(in srgb, black, white)) {
+  body { background: var(--color-bg-canvas); }
+  .surface-panel, .monitor-tile { background: var(--color-bg-secondary); }
+  .el-dialog { --el-dialog-bg-color: var(--color-bg-secondary); }
 }

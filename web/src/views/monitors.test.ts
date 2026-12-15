@@ -13,7 +13,7 @@ import { isValidTimeRange, normalizeTimeRangeHours } from '../utils/timeRange.js
 import { resolveRefreshInterval } from '../utils/refreshInterval.js'
 import type { PingLogData } from '../types/index.js'
 import { isPingLogData } from '../utils/pingData.js'
-import { useMonitorTargetList } from '../composables/useMonitorTargetList.js'
+import { autoSize, fitMonitorPage, monitorSizes, useMonitorTargetList } from '../composables/useMonitorTargetList.js'
 
 interface Target {
   name: string
@@ -1065,4 +1065,31 @@ test('all targets includes entries beyond 999 and follows search and page change
   list.pageSize.value = 16
   assert.equal(list.visibleTargets.value.length, 16)
   assert.equal(list.currentPage.value, 1)
+})
+
+test('auto pagination fits complete rows with gaps and keeps one row on short screens', () => {
+  assert.equal(fitMonitorPage(4, 1070, 198.5, 16), 20)
+  assert.equal(fitMonitorPage(4, 1070, 168.5, 8), 24)
+  assert.equal(fitMonitorPage(5, 1070, 168.5, 8), 30)
+  assert.equal(fitMonitorPage(1, 345, 168.5, 8), 2)
+  assert.equal(fitMonitorPage(1, 344, 168.5, 8), 1)
+  assert.equal(fitMonitorPage(1, -15, 168.5, 8), 1)
+})
+
+test('manual sizes and auto mode preserve pagination and filtered matches', () => {
+  const targets = vue.ref(Array.from({ length: 110 }, (_, i) => String(i)))
+  const identity = (value: string) => value
+  const list = useMonitorTargetList(targets, identity, identity, identity)
+  for (const size of [10, 20, 30, 40, 50]) {
+    assert.ok(monitorSizes.includes(size))
+    list.pageSize.value = size
+    assert.equal(list.visibleTargets.value.length, size)
+  }
+  list.currentPage.value = 2
+  list.pageSize.value = autoSize
+  assert.ok(list.effectiveSize.value > 0)
+  assert.ok(list.visibleTargets.value.includes('50'))
+  list.targetQuery.value = '109'
+  assert.equal(list.currentPage.value, 1)
+  assert.deepEqual(list.visibleTargets.value, ['109'])
 })
