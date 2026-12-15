@@ -46,6 +46,8 @@ export default defineConfig(({ mode }) => {
       }
     },
     build: {
+      // Safari 15 cannot parse range queries such as (width <= 960px).
+      cssTarget: ['chrome111', 'edge111', 'firefox114', 'safari15.5', 'ios15.5'],
       outDir: 'dist',
       assetsDir: 'assets',
       chunkSizeWarningLimit: 1500,

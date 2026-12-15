@@ -39,13 +39,14 @@
               v-model:query="targetQuery"
               v-model:page="currentPage"
               v-model:page-size="pageSize"
+              :effective-size="effectiveSize"
               :total="targetMatchCount"
               :disabled="configLoading"
             />
             <div v-if="!targetMatchCount" class="empty-state" role="status">
               <span>{{ $t('common.noMatchingMonitorTargets') }}</span>
             </div>
-            <div v-else class="monitor-grid">
+            <div v-else :ref="setGrid" class="monitor-grid">
               <article
                 v-for="target in visibleTargets"
                 :key="target.addr"
@@ -232,7 +233,9 @@ const agents = ref<Array<{ name: string; addr: string; loading: boolean }>>([])
 const currentAgent = ref('')
 const currentBaseUrl = ref('')
 const pingTargets = ref<PingTarget[]>([])
-const { compact, targetQuery, targetMatchCount, currentPage, visibleTargets, pageSize } = useMonitorTargetList(
+const {
+  setGrid, compact, targetQuery, targetMatchCount, currentPage, visibleTargets, pageSize, effectiveSize
+} = useMonitorTargetList(
   pingTargets, (target) => target.name, (target) => target.addr, displayName
 )
 

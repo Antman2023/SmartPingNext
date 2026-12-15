@@ -78,6 +78,8 @@ export default {
     lastUpdatedAt: 'Updated at {time}',
     notUpdated: 'Not updated yet',
     noMonitorTargets: 'No monitoring targets are configured for this node',
+    searchNodesShort: 'Search',
+    autoPageSize: 'Auto',
     searchMonitorTargets: 'Search nodes by name or IP',
     noMatchingMonitorTargets: 'No nodes match the search',
     allTargets: 'All',

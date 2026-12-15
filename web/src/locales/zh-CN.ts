@@ -76,6 +76,8 @@ export default {
     lastUpdatedAt: '更新于 {time}',
     notUpdated: '尚未更新',
     noMonitorTargets: '当前节点没有配置监控目标',
+    searchNodesShort: '搜索节点',
+    autoPageSize: '自适应',
     searchMonitorTargets: '按名称或 IP 搜索节点',
     noMatchingMonitorTargets: '没有匹配的节点',
     allTargets: '全部',
