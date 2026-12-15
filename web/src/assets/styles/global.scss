@@ -271,6 +271,21 @@ html.sidebar-open body {
   }
 }
 
+.monitor-summary__counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+
+  span { white-space: nowrap; }
+}
+
+.monitor-detail-panel {
+  --el-mask-color: var(--color-bg-primary);
+  padding: 16px 16px 12px;
+
+  .el-loading-mask { border-radius: inherit; }
+}
+
 .monitor-panel.is-compact {
   .monitor-grid { gap: 8px; }
   .monitor-tile {
@@ -459,6 +474,7 @@ html.sidebar-open body {
 }
 
 .list-row__text {
+  text-align: start;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -475,6 +491,7 @@ html.sidebar-open body {
 }
 
 .list-row__caption {
+  overflow-wrap: anywhere;
   font-size: 12px;
   color: var(--color-text-secondary);
 }
@@ -632,6 +649,11 @@ html.sidebar-open body {
 }
 
 @media (max-width: 900px) {
+  .monitor-summary__counts {
+    margin-inline-start: auto;
+    justify-content: flex-end;
+  }
+
   .page-shell {
     gap: 20px;
   }

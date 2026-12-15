@@ -5,8 +5,12 @@
         <section class="surface-panel monitor-panel" :class="{ 'is-compact': compact }">
           <header class="monitor-summary">
             <h1>{{ $t('dashboard.title') }} · {{ displayName(config?.Name || 'SmartPingNext') }}</h1>
-            <span>{{ $t('common.loaded') }} {{ loadedTargets }}/{{ pingTargets.length }}</span>
-            <span :class="{ 'has-errors': failedTargets }">{{ $t('common.issues') }} {{ failedTargets }}</span>
+            <div class="monitor-summary__counts">
+              <span>{{ $t('common.loaded') }} {{ loadedTargets }}/{{ pingTargets.length }}</span>
+              <span v-if="failedTargets" class="has-errors">
+                {{ $t('common.loadFailed') }} {{ failedTargets }}
+              </span>
+            </div>
             <MonitorRefreshControl
               v-model="autoRefresh"
               :refreshing="configLoading || isRefreshing"
@@ -110,13 +114,14 @@
               class="list-row dashboard-view__agent"
               :class="{ 'is-active': currentAgent === agent.addr }"
               :disabled="configLoading"
+              :aria-pressed="currentAgent === agent.addr"
               @click="switchAgent(agent)"
             >
               <div class="list-row__meta">
                 <el-icon v-if="agent.loading" class="is-loading"><Loading /></el-icon>
                 <div v-else class="dashboard-view__agent-dot"></div>
                 <div class="list-row__text">
-                  <span class="list-row__title">{{ displayName(agent.name) }}</span>
+                  <span class="list-row__title" :title="displayName(agent.name)">{{ displayName(agent.name) }}</span>
                   <span class="list-row__caption">{{ agent.addr }}</span>
                 </div>
               </div>
@@ -168,7 +173,7 @@
           />
         </div>
 
-        <section v-loading="detailLoading" class="surface-panel dashboard-view__detail-panel">
+        <section v-loading="detailLoading" class="surface-panel monitor-detail-panel">
           <div
             v-if="detailData && !detailLoading && (detailError || !detailRangeMatches)"
             class="detail-refresh-error"
@@ -194,7 +199,6 @@
 </template>
 
 <script setup lang="ts">
-import { nodeEndpoint } from '@/utils/nodeEndpoint'
 import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElDatePicker, ElDialog, ElMessage, ElSwitch } from 'element-plus'
@@ -203,6 +207,7 @@ import '@/plugins/elementPlusMonitorStyles'
 import MonitorChartSlot from '@/components/common/MonitorChartSlot.vue'
 import MonitorRefreshControl from '@/components/common/MonitorRefreshControl.vue'
 import MonitorTargetToolbar from '@/components/common/MonitorTargetToolbar.vue'
+import { useMonitorAgents, type MonitorAgent } from '@/composables/useMonitorAgents'
 import { useMonitorTargetList } from '@/composables/useMonitorTargetList'
 import { isRequestCanceled } from '@/api'
 import { fetchConfig, fetchProxyConfig } from '@/api/config'
@@ -228,8 +233,7 @@ interface PingTarget {
 
 const { t } = useI18n()
 const config = ref<Config | null>(null)
-const agents = ref<Array<{ name: string; addr: string; loading: boolean }>>([])
-const currentAgent = ref('')
+const { agents, currentAgent, proxyFor, acceptConfig } = useMonitorAgents()
 const currentBaseUrl = ref('')
 const pingTargets = ref<PingTarget[]>([])
 const {
@@ -297,7 +301,7 @@ const failedTargets = computed(
   () => pingTargets.value.filter((target) => !target.loading && (target.error || !target.chartData)).length
 )
 
-const loadConfig = async (proxyUrl?: string) => {
+const loadConfig = async (agent?: MonitorAgent) => {
   if (isUnmounted) return
   // Invalidate detail synchronously; the dialog watcher runs on a later tick.
   detailAbortController?.abort()
@@ -320,6 +324,7 @@ const loadConfig = async (proxyUrl?: string) => {
   configLoading.value = true
   configError.value = false
   try {
+    const proxyUrl = proxyFor(agent)
     const cfg = proxyUrl
       ? await fetchProxyConfig(proxyUrl, controller.signal)
       : await fetchConfig(controller.signal)
@@ -329,12 +334,8 @@ const loadConfig = async (proxyUrl?: string) => {
 
     config.value = cfg
     lastUpdatedAt.value = null
-    currentAgent.value = cfg.Addr
+    acceptConfig(cfg, agent)
     currentBaseUrl.value = proxyUrl || ''
-
-    agents.value = Object.values(cfg.Network)
-      .filter((node) => node.Smartping)
-      .map((node) => ({ name: node.Name, addr: node.Addr, loading: false }))
 
     const selfNetwork = cfg.Network[cfg.Addr]
     if (!selfNetwork) {
@@ -433,13 +434,14 @@ const loadChartData = async (target: PingTarget, requestId: number, signal: Abor
   }
 }
 
-const switchAgent = async (agent: { name: string; addr: string; loading: boolean }) => {
+const switchAgent = async (agent: MonitorAgent) => {
   if (isUnmounted || configLoading.value || !config.value || !agents.value.includes(agent)) return
   agent.loading = true
-  detailVisible.value = false
-  const proxyUrl = `http://${nodeEndpoint(agent.addr, config.value.Port)}`
-  await loadConfig(proxyUrl)
-  agent.loading = false
+  try {
+    await loadConfig(agent)
+  } finally {
+    agent.loading = false
+  }
 }
 
 const DEFAULT_TIME_RANGE_HOURS = normalizeTimeRangeHours(import.meta.env.VITE_DEFAULT_TIME_RANGE)
@@ -696,15 +698,12 @@ onUnmounted(() => {
 }
 
 .dashboard-view__agent-dot {
+  flex-shrink: 0;
   width: 10px;
   height: 10px;
   border-radius: 999px;
   background: var(--color-primary);
   animation: subtle-pulse 2.4s ease infinite;
-}
-
-.dashboard-view__detail-panel {
-  padding: 16px 16px 12px;
 }
 
 .dashboard-view__detail-error .el-icon {

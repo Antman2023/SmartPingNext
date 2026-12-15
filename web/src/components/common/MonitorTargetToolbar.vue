@@ -56,6 +56,10 @@ defineProps<{ total: number; effectiveSize: number; disabled: boolean }>()
 .monitor-target-toolbar__search {
   flex: 1 1 180px;
   max-width: 320px;
+
+  :deep(input:placeholder-shown) {
+    text-align: center;
+  }
 }
 .monitor-size {
   display: flex;

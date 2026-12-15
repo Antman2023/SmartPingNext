@@ -1,0 +1,4 @@
+# Apply together with docker-compose.yml. Docker Engine 27+ can assign an IPv6 subnet.
+networks:
+  default:
+    enable_ipv6: true
