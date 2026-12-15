@@ -1,5 +1,4 @@
 import { createRouter, createWebHistory, type RouteLocationNormalized } from 'vue-router'
-import i18n from '@/locales'
 
 // 扩展路由元信息类型
 declare module 'vue-router' {
@@ -64,12 +63,6 @@ const router = createRouter({
   routes
 })
 
-function setPageTitle(to: RouteLocationNormalized): void {
-  const titleKey = to.meta.titleKey
-  const title = titleKey ? i18n.global.t(titleKey) : 'SmartPingNext'
-  document.title = `${title} - SmartPingNext`
-}
-
 function checkPermission(to: RouteLocationNormalized): boolean {
   // 如果路由需要认证，检查权限
   // 当前项目无登录系统，暂时跳过权限检查
@@ -82,8 +75,6 @@ function checkPermission(to: RouteLocationNormalized): boolean {
 }
 
 router.beforeEach((to, _from, next) => {
-  setPageTitle(to)
-
   if (!checkPermission(to)) {
     // 权限不足时跳转到首页
     next({ path: '/', replace: true })

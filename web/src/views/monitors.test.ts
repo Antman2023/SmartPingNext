@@ -2,7 +2,9 @@ import { nodeEndpoint } from '../utils/nodeEndpoint.js'
 import { preloadAsync } from '../utils/preloadAsync.js'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import test from 'node:test'
+import test, { beforeEach } from 'node:test'
+import { createPinia, setActivePinia } from 'pinia'
+import { useMonitorDisplayStore } from '../stores/monitorDisplay.js'
 import { setImmediate } from 'node:timers/promises'
 import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
@@ -14,6 +16,22 @@ import { resolveRefreshInterval } from '../utils/refreshInterval.js'
 import type { PingLogData } from '../types/index.js'
 import { isPingLogData } from '../utils/pingData.js'
 import { autoSize, fitMonitorPage, monitorSizes, useMonitorTargetList } from '../composables/useMonitorTargetList.js'
+
+beforeEach(() => { setActivePinia(createPinia()) })
+
+test('monitor density follows interface settings across both views', () => {
+  const identity = (value: string) => value
+  const makeList = () => useMonitorTargetList(vue.ref(['node']), identity, identity, identity)
+  const forward = makeList()
+  const settings = useMonitorDisplayStore()
+  assert.equal(forward.compact.value, false)
+  settings.compact = true
+  assert.equal(forward.compact.value, true)
+  const reverse = makeList()
+  assert.equal(reverse.compact.value, true)
+  settings.compact = false
+  assert.equal(reverse.compact.value, false)
+})
 
 interface Target {
   name: string

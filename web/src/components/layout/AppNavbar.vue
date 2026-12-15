@@ -91,7 +91,8 @@ const handleSidebarToggle = () => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 22px;
+  padding: 0 22px 0 calc(var(--sidebar-offset) + var(--content-gutter));
+  transition: padding-left 0.3s ease;
   z-index: 1000;
   border-bottom: 1px solid var(--color-border-light);
   box-shadow: var(--shadow-sm);
@@ -105,6 +106,8 @@ const handleSidebarToggle = () => {
 }
 
 .app-navbar__toggle {
+  position: absolute;
+  left: 22px;
   width: 44px;
   height: 44px;
   display: flex;
@@ -160,6 +163,17 @@ const handleSidebarToggle = () => {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+@media (max-width: 960px) {
+  .app-navbar__toggle {
+    position: static;
+  }
+
+  .app-navbar {
+    padding: 0 16px;
+    transition: none;
+  }
 }
 
 @media (max-width: 900px) {

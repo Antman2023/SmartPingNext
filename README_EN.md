@@ -69,7 +69,9 @@ Select **Probe** for a node that already runs SmartPing and can initiate checks.
 
 ## Monitoring and node order
 
-Search by name or IP. Dashboard and Reverse share your page size and compact mode preferences in this browser. Select **SmartPingNext** in the top left to return to Dashboard.
+Edit the local node name in **Settings** and save it to identify the server in browser tabs, for example `Dashboard - Hong Kong`. The default node name keeps the SmartPingNext suffix. Switching remote probes leaves the server name in the tab unchanged.
+
+Open the gear in the top right and choose **Standard** or **Compact** under **Interface Settings → Monitor layout**. Dashboard and Reverse share your page size and layout preferences in this browser. Search by name or IP, or select **SmartPingNext** in the top left to return to Dashboard.
 
 | Task | Suggested settings |
 | --- | --- |

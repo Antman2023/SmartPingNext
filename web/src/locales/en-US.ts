@@ -119,6 +119,8 @@ export default {
     config: 'Settings',
     theme: 'Theme',
     language: 'Language',
+    monitorLayout: 'Monitor layout',
+    standardView: 'Standard',
     interfaceSettings: 'Interface Settings',
     applicationHeader: 'Application Header',
     primaryNavigation: 'Primary Navigation',
