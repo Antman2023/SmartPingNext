@@ -90,6 +90,10 @@ select {
 }
 
 // Element Plus 通用样式覆盖
+.el-loading-mask {
+  --el-mask-color: var(--color-bg-primary);
+}
+
 .el-card,
 .el-table,
 .el-dialog,

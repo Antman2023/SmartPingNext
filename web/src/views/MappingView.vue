@@ -131,8 +131,10 @@
                 <el-icon v-if="agent.loading" class="is-loading"><Loading /></el-icon>
                 <div v-else class="mapping-view__agent-dot"></div>
                 <div class="list-row__text">
-                  <span class="list-row__title">{{ displayName(agent.name) }}</span>
-                  <span class="list-row__caption">{{ agent.addr }}</span>
+                  <span class="list-row__title" :title="displayName(agent.name)">{{ displayName(agent.name) }}</span>
+                  <span class="list-row__caption">
+                    {{ agent.addr }}<template v-if="agent.cloudLocal"> · {{ $t('config.cloudConfig') }}</template>
+                  </span>
                 </div>
               </div>
             </button>
@@ -144,6 +146,7 @@
 </template>
 
 <script setup lang="ts">
+import { createMonitorAgent, type MonitorAgent } from '@/composables/useMonitorAgents'
 import { nodeEndpoint } from '@/utils/nodeEndpoint'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -167,7 +170,7 @@ import type { ChinaMapData, Config } from '@/types'
 
 const { t, locale } = useI18n()
 const config = ref<Config | null>(null)
-const agents = ref<Array<{ name: string; addr: string; loading: boolean }>>([])
+const agents = ref<MonitorAgent[]>([])
 const selectedDate = ref('')
 const currentBaseUrl = ref('')
 const currentAgent = ref('')
@@ -240,7 +243,7 @@ const loadConfig = async () => {
 
     agents.value = Object.values(cfg.Network)
       .filter((node) => node.Smartping)
-      .map((node) => ({ name: node.Name, addr: node.Addr, loading: false }))
+      .map(node => createMonitorAgent(cfg, node))
 
     await requestMappingData()
   } catch (error) {
@@ -342,7 +345,7 @@ const refreshMapping = () => {
   return config.value ? loadMappingData() : loadConfig()
 }
 
-const switchAgent = async (agent: { name: string; addr: string; loading: boolean }) => {
+const switchAgent = async (agent: MonitorAgent) => {
   if (isUnmounted || configLoading.value || !config.value || !agents.value.includes(agent)) {
     return
   }
