@@ -5,6 +5,17 @@
         <section class="surface-panel monitor-panel" :class="{ 'is-compact': compact }">
           <header class="monitor-summary">
             <h1>{{ $t('dashboard.title') }} · {{ displayName(config?.Name || 'SmartPingNext') }}</h1>
+            <select
+              :value="family"
+              :disabled="configLoading"
+              class="ip-select"
+              :aria-label="$t('common.ipFamily')"
+              @change="changeFamily($event)"
+            >
+              <option value="">{{ $t('common.allFamilies') }}</option>
+              <option value="v4">IPv4</option>
+              <option value="v6">IPv6</option>
+            </select>
             <div class="monitor-summary__counts">
               <span>{{ $t('common.loaded') }} {{ loadedTargets }}/{{ pingTargets.length }}</span>
               <span v-if="failedTargets" class="has-errors">
@@ -95,20 +106,20 @@
         </section>
       </div>
 
-      <aside v-if="agents.length && (agents.length > 1 || agents[0]?.addr !== currentAgent)" class="page-aside page-aside--narrow">
+      <aside v-if="visibleAgents.length && (visibleAgents.length > 1 || visibleAgents[0]?.addr !== currentAgent)" class="page-aside page-aside--narrow">
         <section class="surface-panel surface-panel--soft">
           <div class="surface-panel__header">
             <div>
               <h2 class="surface-panel__title">{{ $t('common.nodeList') }}</h2>
               <p class="surface-panel__description">
-                {{ $t('common.probes') }} · {{ agents.length }}
+                {{ $t('common.probes') }} · {{ visibleAgents.length }}
               </p>
             </div>
           </div>
 
           <div class="list-stack">
             <button
-              v-for="agent in agents"
+              v-for="agent in visibleAgents"
               :key="agent.addr"
               type="button"
               class="list-row dashboard-view__agent"
@@ -123,7 +134,7 @@
                 <div class="list-row__text">
                   <span class="list-row__title" :title="displayName(agent.name)">{{ displayName(agent.name) }}</span>
                   <span class="list-row__caption">
-                    {{ agent.addr }}<template v-if="agent.cloudLocal"> · {{ $t('config.cloudConfig') }}</template>
+                    {{ activeAddress(agent) || agent.addr }}<template v-if="agent.cloudLocal"> · {{ $t('config.cloudConfig') }}</template>
                   </span>
                 </div>
               </div>
@@ -235,7 +246,8 @@ interface PingTarget {
 
 const { t } = useI18n()
 const config = ref<Config | null>(null)
-const { agents, currentAgent, proxyFor, acceptConfig } = useMonitorAgents()
+const { agents, currentAgent, proxyFor, acceptConfig, family, visibleAgents,
+  activeAddress, selectedFor, splitIdentity, ipFamily, addressFor } = useMonitorAgents()
 const currentBaseUrl = ref('')
 const pingTargets = ref<PingTarget[]>([])
 const {
@@ -303,7 +315,14 @@ const failedTargets = computed(
   () => pingTargets.value.filter((target) => !target.loading && (target.error || !target.chartData)).length
 )
 
-const loadConfig = async (agent?: MonitorAgent) => {
+const changeFamily = async (event: Event) => {
+  const select = event.target as HTMLSelectElement
+  const next = select.value
+  select.value = family.value
+  await loadConfig(selectedFor(next), next)
+}
+
+const loadConfig = async (agent?: MonitorAgent, next = family.value) => {
   if (isUnmounted) return
   // Invalidate detail synchronously; the dialog watcher runs on a later tick.
   detailAbortController?.abort()
@@ -326,7 +345,7 @@ const loadConfig = async (agent?: MonitorAgent) => {
   configLoading.value = true
   configError.value = false
   try {
-    const proxyUrl = proxyFor(agent)
+    const proxyUrl = proxyFor(agent, next)
     const cfg = proxyUrl
       ? await fetchProxyConfig(proxyUrl, controller.signal)
       : await fetchConfig(controller.signal)
@@ -334,6 +353,11 @@ const loadConfig = async (agent?: MonitorAgent) => {
       return
     }
 
+    if (proxyUrl && agent && splitIdentity(cfg, agent, next)) {
+      ElMessage.warning(t('common.splitIdentity'))
+      return
+    }
+    family.value = next
     config.value = cfg
     lastUpdatedAt.value = null
     acceptConfig(cfg, agent)
@@ -346,18 +370,24 @@ const loadConfig = async (agent?: MonitorAgent) => {
     }
 
     // Sort only the displayed targets. Preserve the stored probe sequence.
-    const rank = (addr: string) => cfg.Network[addr]?.Order || Number.MAX_SAFE_INTEGER
-    pingTargets.value = [...selfNetwork.Ping].sort((a, b) => rank(a) - rank(b)).map((addr) => {
-      const target = cfg.Network[addr]
-      return {
-        name: target?.Name || addr,
-        addr,
-        chartData: null,
-        loading: false,
-        error: false,
-        targetIp: addr
-      }
-    })
+    const nodes = new Map(Object.entries(cfg.Network))
+    for (const node of Object.values(cfg.Network)) {
+      if (node.AlternateAddr) nodes.set(node.AlternateAddr, node)
+    }
+    const rank = (addr: string) => nodes.get(addr)?.Order || Number.MAX_SAFE_INTEGER
+    pingTargets.value = selfNetwork.Ping.filter(ip => addressFor(ip, undefined, next))
+      .sort((a, b) => rank(a) - rank(b)).map((addr) => {
+        const target = nodes.get(addr)
+        const label = target?.Name || addr
+        return {
+          name: target?.AlternateAddr ? label + ' · IP' + ipFamily(addr) : label,
+          addr,
+          chartData: null,
+          loading: false,
+          error: false,
+          targetIp: addr
+        }
+      })
 
     configLoading.value = false
     await loadAllCharts()

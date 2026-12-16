@@ -1,6 +1,5 @@
-import { createMonitorAgent } from '../composables/useMonitorAgents.js'
+import { addressFor, createMonitorAgent } from '../composables/useMonitorAgents.js'
 import { nodeEndpoint } from '../utils/nodeEndpoint.js'
-import { preserveLegendSelection } from '../utils/chartInteraction.js'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
@@ -32,6 +31,10 @@ const compiledChartExport = ts.transpileModule(readFileSync(new URL('../../src/u
 }).outputText
 
 interface MappingSetup {
+  family: vue.Ref<string>
+  selectedLine: vue.Ref<string>
+  province: vue.Ref<string>
+  comparison: (key: string) => string
   agents: vue.Ref<Array<{ name: string; addr: string; loading: boolean }>>
   switchAgent: (agent: { name: string; addr: string; loading: boolean }) => Promise<void>
   selectedDate: vue.Ref<string>
@@ -126,14 +129,13 @@ function createView(t: test.TestContext, validateResponses = false) {
     },
     '@/api/config': { fetchConfig },
     '@/api/mapping': mappingApi,
-    '@/utils/chartInteraction': { preserveLegendSelection },
     '@/utils/chartExport': chartExport,
     '@/utils/chartTooltip': { formatMappingTooltip },
     '@/stores/sidebar': { useSidebarStore: () => sidebar },
     '@/utils/debounce': debounceExports,
     '@/stores/theme': { useThemeStore: () => theme },
     '@/utils/echartsMap': { echarts: { init, registerMap } },
-    '@/composables/useMonitorAgents': { createMonitorAgent },
+    '@/composables/useMonitorAgents': { addressFor, createMonitorAgent },
     '@/utils/nodeEndpoint': { nodeEndpoint },
     '@/utils/format': { displayName: (name: string) => name, formatTime: () => '12:00' }
   }
@@ -554,7 +556,7 @@ test('invalid proxy map minute labels cannot restore another query or replace re
   assert.equal(view.mappingError.value, true)
 })
 
-test('map legend selection survives repeated language changes without duplicate series', async (t) => {
+test('map isolates each line and IP family across locale changes without summing province values', async (t) => {
   echarts.use(SVGRenderer)
   echarts.registerMap('china', {
     type: 'FeatureCollection',
@@ -565,26 +567,35 @@ test('map legend selection survives repeated language changes without duplicate 
   const { view, locale } = createView(t)
   view.chart = chart
   view.isMapReady.value = true
-  view.latestData.value = sample('map')
-  view.updateChart(view.latestData.value)
-  chart.dispatchAction({ type: 'legendUnSelect', name: 'zh-CN:mapping.telecom' })
+  const data = sample('map')
+  data.avgdelay.cucc = [{ name: '广东', value: 50 }]
+  data.avgdelay.cmcc = [{ name: '广东', value: 100 }]
+  data.avgdelay['v6:line:教育网'] = [{ name: '广东', value: 0 }]
+  view.latestData.value = data
+  view.updateChart(data)
+  const read = () => {
+    const { series } = chart.getOption() as { series: Array<{ name: string; data: {value: number}[] }> }
+    assert.equal(series.length, 1)
+    return series[0]!
+  }
+  assert.equal(read().data[0]?.value, 10)
+  view.selectedLine.value = 'cucc'
   for (const language of ['en-US', 'zh-CN', 'en-US']) {
     locale.value = language
     await setImmediate()
-    const option = chart.getOption() as {
-      series: Array<{ id: string; name: string }>
-      legend: Array<{ selected: Record<string, boolean> }>
-    }
-    assert.equal(option.series.length, 3)
-    assert.equal(option.series[0]!.id, 'ctcc')
-    assert.equal(option.series[0]!.name, `${language}:mapping.telecom`)
-    assert.equal(option.legend[0]!.selected[`${language}:mapping.telecom`], false)
-    assert.equal(option.legend[0]!.selected[`${language}:mapping.unicom`], true)
+    assert.equal(read().name, language + ':mapping.unicom')
+    assert.equal(read().data[0]?.value, 50)
   }
-  chart.clear()
-  view.updateChart(sample('new query'))
-  const option = chart.getOption() as { legend: Array<{ selected: Record<string, boolean> }> }
-  assert.notEqual(option.legend[0]!.selected['en-US:mapping.telecom'], false)
+  view.province.value = '广东'
+  assert.equal(view.comparison('cmcc'), '100.00 ms')
+  view.family.value = 'v6'
+  await setImmediate()
+  assert.equal(read().name, '教育网')
+  assert.equal(read().data[0]?.value, 0)
+  view.family.value = 'v4'
+  await setImmediate()
+  assert.ok(read().data.every(point => !Number.isFinite(point.value)))
+  chart.dispose()
 })
 
 test('changing map source clears old data even when the new source fails', async (t) => {

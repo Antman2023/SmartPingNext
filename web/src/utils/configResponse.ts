@@ -34,7 +34,7 @@ export const normalizeConfigResponse = (value: unknown): Config | null => {
   const network: Config['Network'] = Object.create(null)
   for (const [key, member] of Object.entries(value.Network)) {
     if (!isRecord(member) || !isString(member.Name) || !isString(member.Addr) ||
-      typeof member.Smartping !== 'boolean') return null
+      (member.AlternateAddr !== undefined && !isString(member.AlternateAddr)) || typeof member.Smartping !== 'boolean') return null
     if (member.Order !== undefined && (!isNumber(member.Order) || !Number.isInteger(member.Order) ||
       member.Order < 0 || member.Order > 1024)) return null
     const ping = stringList(member.Ping)
@@ -49,6 +49,9 @@ export const normalizeConfigResponse = (value: unknown): Config | null => {
   const chinamap: Config['Chinamap'] = Object.create(null)
   for (const [province, providers] of Object.entries(value.Chinamap ?? {})) {
     if (providers != null && !isRecord(providers)) return null
+    for (const [line, ips] of Object.entries(providers ?? {})) {
+      if (line.startsWith('line:') && (!Array.isArray(ips) || !ips.every(isString))) return null
+    }
     const ctcc = stringList(providers?.ctcc)
     const cucc = stringList(providers?.cucc)
     const cmcc = stringList(providers?.cmcc)

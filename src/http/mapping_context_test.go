@@ -131,3 +131,15 @@ func TestMappingEndpointSkipsDecodeAfterReadCancellation(t *testing.T) {
 		t.Fatalf("normalized measurements changed: %+v", data.Avgdelay)
 	}
 }
+
+func TestDecodeMappingFamilies(t *testing.T) {
+	got, err := decodeMappingData(`{"ctcc":[{"name":"广东","value":15}],"v4:ctcc":[{"name":"广东","value":10}],"v6:ctcc":[{"name":"广东","value":20}],"v6:line:教育网":[{"name":"广东","value":0}]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for key, want := range map[string]float64{"ctcc": 15, "v4:ctcc": 10, "v6:ctcc": 20, "v6:line:教育网": 0} {
+		if len(got[key]) != 1 || got[key][0].Value != want {
+			t.Fatalf("wrong line %s: %v", key, got)
+		}
+	}
+}

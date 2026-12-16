@@ -90,6 +90,38 @@ Switching probes keeps the list and addresses configured on the server you opene
 
 In Settings, drag the handle beside a node number, use the number menu to move a node or sort by name or IP. Save with the configuration password. Nodes appear in ascending order of the optional positive integer `Network[address].Order`, followed by unranked nodes. Reset removes ranks. Display order leaves the `Ping` array and topology rules intact.
 
+## Dual-stack nodes and custom networks
+
+### Two addresses on one server
+
+Add or edit a node in Settings. Enter either IPv4 or IPv6 as the primary IP and use **Other IP family** for the second reachable address on that server. Leave it blank for single-stack nodes. Each address must be unique. Avoid loopback placeholders for missing public addresses.
+
+These two entries in `Network` let A and B probe each other over both protocols.
+
+```json
+{
+  "192.0.2.1": {
+    "Name": "A", "Addr": "192.0.2.1", "AlternateAddr": "2001:db8::1",
+    "Smartping": true, "Ping": ["192.0.2.2", "2001:db8::2"], "Topology": []
+  },
+  "192.0.2.2": {
+    "Name": "B", "Addr": "192.0.2.2", "AlternateAddr": "2001:db8::2",
+    "Smartping": true, "Ping": ["192.0.2.1", "2001:db8::1"], "Topology": []
+  }
+}
+```
+
+- Switch between IPv4 and IPv6 in the Ping editor to select each set of targets. The editor keeps both selections in the existing `Ping` list. The destination determines ICMPv4 or ICMPv6. The operating system selects the source address.
+- Forward monitoring filters by destination. Reverse monitoring looks for the selected node’s corresponding address in other nodes’ `Ping` lists. Remote probes need a reachable web service on the selected protocol. The local entry remains available to switch back.
+- Cloud sync matches the configured local IP against either `Addr` or `AlternateAddr` and uses the matched node’s primary address as its identity. It does not scan interfaces. Topology rules still reference the primary address.
+- **Back up your configuration and upgrade all probes before migrating.** Single-address configurations continue to work. For servers previously split into two entries, combine and deduplicate their `Ping` lists in the exported file, move the second address into `AlternateAddr`, remove the duplicate record and review topology references before importing or distributing the file. Preserve the original IPv6 spelling to keep historical samples accessible.
+
+### Latency map
+
+Open a province in Settings, enter a network name such as `CN2` or `CERNET`, select **Add network** and enter one IPv4 or IPv6 address per line. Use the same name across provinces to show them together. Custom keys take the form `line:CN2`. The three built-in keys stay unchanged.
+
+The map displays one network at a time. Select a province to compare delays across networks. **All** shows the combined result. New measurements also store per-family results. Historical samples without protocol information appear only under **All**.
+
 ## IPv6 configuration
 
 - Enter a bare address such as `2001:db8::1`. Use the same spelling for the `Network` key, `Addr`, and corresponding Ping and topology references. Map probes also accept IPv6. Omit brackets, ports, zone identifiers and IPv4-mapped addresses.
@@ -121,7 +153,7 @@ For `docker run`, first run `docker network create --ipv6 smartping-dual`. Add `
 
 1. Choose Cloud in Settings and enter the HTTPS URL of the JSON file. Its `Network` must contain the local IP.
 2. Enter the configuration password above and select Test connection. The server downloads and validates without applying changes. Re-enter the password for each operation.
-3. Save to enable automatic sync every minute or select Sync now after saving. Refresh status shows the last successful sync or error. Cloud settings replace network, map, access and probe settings while preserving the local name, address, port, version and password. Failures retain the current configuration. Switch to Local and save to stop synchronization.
+3. Save to enable automatic sync every minute or select Sync now after saving. Refresh status shows the last successful sync or error. Cloud settings replace network, map, access and probe settings while preserving the local name, port, version and password. Dual-stack nodes use the matched primary address. Failures retain the current configuration. Switch to Local and save to stop synchronization.
 
 Configuration responses omit the cloud URL. When `Mode.EndpointConfigured` is the string `"true"`, leaving the URL blank keeps the stored address. Browser exports are local snapshots without the cloud URL.
 

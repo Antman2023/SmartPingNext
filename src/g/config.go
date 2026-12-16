@@ -319,6 +319,14 @@ func cloudCandidate(current, downloaded Config, endpoint string) Config {
 	}
 	published.Name = current.Name
 	published.Addr = current.Addr
+	// Resolve the explicitly configured local IP, never guess from a shared interface.
+	local := normalizeIP(current.Addr)
+	for key, node := range downloaded.Network {
+		if local != "" && (normalizeIP(key) == local || normalizeIP(node.AlternateAddr) == local) {
+			published.Addr = key
+			break
+		}
+	}
 	published.Ver = current.Ver
 	published.Port = current.Port
 	published.Password = current.Password
@@ -444,6 +452,9 @@ func setPreparedConfig(config Config) {
 	agentIPs := make(map[string]bool)
 	for _, member := range config.Network {
 		agentIPs[normalizeIP(member.Addr)] = true
+		if member.AlternateAddr != "" {
+			agentIPs[normalizeIP(member.AlternateAddr)] = true
+		}
 	}
 	for _, rawIP := range strings.Split(config.Authiplist, ",") {
 		if rawIP != "" {

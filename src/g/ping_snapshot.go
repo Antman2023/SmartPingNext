@@ -34,11 +34,29 @@ func PingRoundSnapshotContext(ctx context.Context) (PingRoundConfig, error) {
 	}
 	if targets := Cfg.Network[Cfg.Addr].Ping; targets != nil {
 		result.Targets = make([]PingTarget, len(targets))
+		var aliases map[string]bool
 		for i, key := range targets {
 			if err := ctx.Err(); err != nil {
 				return PingRoundConfig{}, err
 			}
-			result.Targets[i] = PingTarget{Key: key, Addr: Cfg.Network[key].Addr}
+			addr := Cfg.Network[key].Addr
+			if addr == "" && key != "" {
+				if aliases == nil {
+					aliases = make(map[string]bool)
+					for _, n := range Cfg.Network {
+						if err := ctx.Err(); err != nil {
+							return PingRoundConfig{}, err
+						}
+						if n.AlternateAddr != "" {
+							aliases[n.AlternateAddr] = true
+						}
+					}
+				}
+				if aliases[key] {
+					addr = key
+				}
+			}
+			result.Targets[i] = PingTarget{Key: key, Addr: addr}
 		}
 	}
 	if err := ctx.Err(); err != nil {

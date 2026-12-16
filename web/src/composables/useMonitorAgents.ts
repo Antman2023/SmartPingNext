@@ -1,8 +1,10 @@
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import type { Config, NetworkMember } from '../types/index.js'
+import { isValidNodeIP, nodeIPKey } from '../utils/configValidation.js'
 import { nodeEndpoint } from '../utils/nodeEndpoint.js'
 
 export interface MonitorAgent {
+  alternate?: string
   addr: string
   name: string
   cloudLocal: boolean
@@ -14,9 +16,24 @@ export function createMonitorAgent(cfg: Config, node: NetworkMember): MonitorAge
   return {
     name: cloudLocal && cfg.Name?.trim() ? cfg.Name : node.Name,
     addr: node.Addr,
+    alternate: node.AlternateAddr,
     cloudLocal,
     loading: false
   }
+}
+
+export function ipFamily(ip: string) {
+  return ip.includes(':') ? 'v6' : 'v4'
+}
+
+function isLoopback(ip: string) {
+  return ip.startsWith('127.') || (ip.includes(':') && isValidNodeIP(ip) && nodeIPKey(ip) === '[::1]')
+}
+
+export function addressFor(addr: string, alternate: string | undefined, family: string) {
+  if (!family) return addr
+  return [addr, alternate].find(ip => ip && ipFamily(ip) === family &&
+    !isLoopback(ip))
 }
 
 export function useMonitorAgents() {
@@ -25,10 +42,27 @@ export function useMonitorAgents() {
   let localAddress = ''
   let localPort = 0
 
-  function proxyFor(agent?: MonitorAgent) {
+  const family = ref('')
+  const activeAddress = (agent: MonitorAgent) => addressFor(agent.addr, agent.alternate, family.value)
+  const visibleAgents = computed(() => agents.value.filter(agent =>
+    agent.addr === localAddress || activeAddress(agent)))
+  function selectedFor(next: string) {
+    return agents.value.find(agent => agent.addr === currentAgent.value &&
+      addressFor(agent.addr, agent.alternate, next))
+  }
+
+  function proxyFor(agent?: MonitorAgent, next = family.value) {
     return agent && agent.addr !== localAddress
-      ? `http://${nodeEndpoint(agent.addr, localPort)}`
+      ? `http://${nodeEndpoint(addressFor(agent.addr, agent.alternate, next) || agent.addr, localPort)}`
       : ''
+  }
+
+  // A legacy split pair may route both IPs to the same server. Its
+  // configured local record is authoritative for the tasks actually run.
+  function splitIdentity(cfg: Config, agent: MonitorAgent, next: string) {
+    const ip = addressFor(agent.addr, agent.alternate, next)
+    return ip && !isLoopback(cfg.Addr) && ipFamily(ip) !== ipFamily(cfg.Addr) &&
+      cfg.Network[ip]?.Smartping && cfg.Network[cfg.Addr]?.AlternateAddr !== ip
   }
 
   // Only the entry server knows which endpoints its proxy can reach. A remote
@@ -47,5 +81,6 @@ export function useMonitorAgents() {
     if (agent) agent.loading = false
   }
 
-  return { agents, currentAgent, proxyFor, acceptConfig }
+  return { agents, currentAgent, proxyFor, acceptConfig, family, visibleAgents,
+    activeAddress, selectedFor, splitIdentity, ipFamily, addressFor }
 }

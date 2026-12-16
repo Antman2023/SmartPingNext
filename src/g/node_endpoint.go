@@ -19,7 +19,7 @@ func ConfiguredNodeEndpoint(host string, port int) (hostAllowed, portAllowed boo
 		return true, portAllowed
 	}
 	for key, member := range Cfg.Network {
-		if normalizeEndpointHost(key) == host || normalizeEndpointHost(member.Addr) == host {
+		if normalizeEndpointHost(key) == host || normalizeEndpointHost(member.Addr) == host || normalizeEndpointHost(member.AlternateAddr) == host {
 			return true, portAllowed
 		}
 	}

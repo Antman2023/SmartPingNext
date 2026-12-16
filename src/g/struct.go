@@ -16,12 +16,13 @@ type Config struct {
 }
 
 type NetworkMember struct {
-	Order     int                 `json:"Order,omitempty"`
-	Name      string              `json:"Name"`
-	Addr      string              `json:"Addr"`
-	Smartping bool                `json:"Smartping"`
-	Ping      []string            `json:"Ping"`
-	Topology  []map[string]string `json:"Topology"`
+	AlternateAddr string              `json:"AlternateAddr,omitempty"`
+	Order         int                 `json:"Order,omitempty"`
+	Name          string              `json:"Name"`
+	Addr          string              `json:"Addr"`
+	Smartping     bool                `json:"Smartping"`
+	Ping          []string            `json:"Ping"`
+	Topology      []map[string]string `json:"Topology"`
 }
 
 // Ping Struct
