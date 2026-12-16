@@ -206,3 +206,8 @@ Contributions are welcome. Feel free to open a PR for bug fixes, or create an [I
 ## Acknowledgements
 
 SmartPingNext builds on [smartping/smartping](https://github.com/smartping/smartping). Thank you to the original authors and everyone who contributes code, reports issues or shares screenshots.
+
+Special thanks to the users whose suggestions shaped SmartPingNext.
+
+- [@mouyuemoyu](https://github.com/mouyuemoyu) suggested sorting diagnostic results by average latency or packet loss and selecting multiple Ping targets at once ([#3](https://github.com/Antman2023/SmartPingNext/issues/3)).
+- [@lloyd18](https://github.com/lloyd18) requested IPv6 support, cloud configuration in the web interface, custom node ordering and adjustable page sizes. They also shared screenshots, retested the mobile layout and reported display issues in dark mode ([#10](https://github.com/Antman2023/SmartPingNext/issues/10), [#12](https://github.com/Antman2023/SmartPingNext/issues/12), [#14](https://github.com/Antman2023/SmartPingNext/issues/14)).
