@@ -31,6 +31,10 @@ export const normalizeConfigResponse = (value: unknown): Config | null => {
     return null
   }
 
+  if (value.ProbeTemplates !== undefined && (!Array.isArray(value.ProbeTemplates) ||
+    !value.ProbeTemplates.every(item => isRecord(item) && isString(item.Name) &&
+      Array.isArray(item.Ping) && item.Ping.every(isString)))) return null
+
   const network: Config['Network'] = Object.create(null)
   for (const [key, member] of Object.entries(value.Network)) {
     if (!isRecord(member) || !isString(member.Name) || !isString(member.Addr) ||

@@ -561,6 +561,9 @@ func configApiRoutes(mux *http.ServeMux) {
 }
 
 func prepareWebMode(mode map[string]string) {
+	if mode["Type"] != "cloud" {
+		delete(mode, "Template")
+	}
 	current, endpoint := g.CloudModeSnapshot()
 	if mode["EndpointConfigured"] == "true" && mode["Endpoint"] == "" {
 		mode["Endpoint"] = endpoint
@@ -585,20 +588,29 @@ func handleCloudAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var err error
+	var templates []string
 	switch r.PostForm.Get("action") {
 	case "test":
 		endpoint := r.PostForm.Get("endpoint")
 		if endpoint == "" {
 			_, endpoint = g.CloudModeSnapshot()
 		}
-		err = g.CheckCloudConfig(r.Context(), endpoint)
+		var choice *string
+		if r.PostForm.Has("template") {
+			value := r.PostForm.Get("template")
+			choice = &value
+		}
+		templates, err = g.CheckCloudTemplate(r.Context(), endpoint, choice)
 	case "sync":
 		err = funcs.SyncCloud(r.Context())
 	default:
 		http.Error(w, "Unknown action", http.StatusBadRequest)
 		return
 	}
-	result := map[string]string{"status": "true"}
+	result := map[string]any{"status": "true"}
+	if len(templates) > 0 {
+		result["templates"] = templates
+	}
 	if err != nil {
 		result["status"] = "false"
 		result["error"] = g.CloudFailure(err)

@@ -44,6 +44,7 @@ export interface ChinaMapProvider {
 }
 
 export interface Config {
+  ProbeTemplates?: { Name: string; Ping: string[] }[]
   Ver: string
   Port: number
   Name: string

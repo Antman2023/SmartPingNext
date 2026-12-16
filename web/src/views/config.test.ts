@@ -45,6 +45,8 @@ interface ConfigSetup {
   handleImportFile: (file: { raw: { size?: number; text: () => Promise<string> } }) => Promise<void>
   newNodeName: vue.Ref<string>
   newNodeAddr: vue.Ref<string>
+  addTemplate: () => void
+  templateTargets: vue.ComputedRef<{ip: string}[]>
   newAlternate: vue.Ref<string>
   editAlternate: vue.Ref<string>
   pingFamily: vue.Ref<string>
@@ -2265,4 +2267,25 @@ test('import recognizes the local node by its paired IPv6 address', async t => {
   await view.handleImportFile({ raw: { text: async () => JSON.stringify(candidate) } })
   assert.equal(view.formConfig.Addr, candidate.Addr)
   assert.equal(view.formConfig.Network[candidate.Addr]?.AlternateAddr, '2001:db8::1')
+})
+
+test('probe templates track paired address edits and exclude loopback', async t => {
+  const { view } = createView(t)
+  await view.loadConfig()
+  const addr = '192.0.2.88'
+  view.formConfig.Network[addr] = { Name: 'SG', Addr: addr, AlternateAddr: '2001:db8::88',
+    Ping: [], Topology: [], Smartping: true }
+  view.addTemplate()
+  const template = view.formConfig.ProbeTemplates![0]!
+  template.Name = 'Home'
+  template.Ping = view.templateTargets.value.map(target => target.ip)
+  assert.ok(!template.Ping.includes('127.0.0.1'))
+  assert.ok(template.Ping.includes('2001:db8::88'))
+  const peer = view.networkList.value.find(row => row.Addr === addr)!
+  view.showEditNode(peer)
+  view.editAlternate.value = '2001:db8::89'
+  view.saveEditNode()
+  assert.ok(template.Ping.includes('2001:db8::89'))
+  assert.ok(!template.Ping.includes('2001:db8::88'))
+  assert.equal(view.isDirty.value, true)
 })

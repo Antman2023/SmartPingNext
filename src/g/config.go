@@ -265,6 +265,12 @@ var (
 func CloudFailure(err error) string {
 	var transport *url.Error
 	switch {
+	case errors.Is(err, errCloudIdentity):
+		return "cloud_identity"
+	case errors.Is(err, errCloudTemplate):
+		return "cloud_template"
+	case errors.Is(err, errCloudConflict):
+		return "cloud_conflict"
 	case errors.Is(err, ErrCloudInvalid):
 		return "cloud_invalid"
 	case errors.Is(err, ErrCloudHTTP):
@@ -294,21 +300,8 @@ func SaveCloudConfigContext(ctx context.Context, url string) (Config, error) {
 // CheckCloudConfig downloads and validates the same candidate as a sync,
 // without publishing it, writing files or changing sync timestamps.
 func CheckCloudConfig(ctx context.Context, endpoint string) error {
-	if err := validateMode(map[string]string{"Type": "cloud", "Endpoint": endpoint}); err != nil {
-		return err
-	}
-	downloaded, err := downloadCloudConfig(ctx, endpoint)
-	if err != nil {
-		return err
-	}
-	current, err := ConfigSnapshotContext(ctx)
-	if err != nil {
-		return err
-	}
-	if err := ValidateConfig(cloudCandidate(current, downloaded, endpoint)); err != nil {
-		return ErrCloudInvalid
-	}
-	return nil
+	_, err := CheckCloudTemplate(ctx, endpoint, nil)
+	return err
 }
 
 func cloudCandidate(current, downloaded Config, endpoint string) Config {
@@ -612,6 +605,7 @@ func alertRuleIdentities(config Config) map[string]alertRuleIdentity {
 
 func cloneConfig(config Config) Config {
 	cloned := config
+	cloned.ProbeTemplates, _ = cloneTemplates(context.Background(), config.ProbeTemplates)
 	cloned.Mode = cloneStringMap(config.Mode)
 	cloned.Base = cloneIntMap(config.Base)
 	cloned.Topology = cloneStringMap(config.Topology)
@@ -775,9 +769,9 @@ func applyCloudConfigContext(ctx context.Context, downloaded Config, endpoint st
 		return errors.New("cloud configuration changed while request was in flight")
 	}
 
-	published := cloudCandidate(current, downloaded, endpoint)
-	if err := ValidateConfig(published); err != nil {
-		return fmt.Errorf("%w: %w", ErrCloudInvalid, err)
+	published, err := resolveCloud(current, downloaded, endpoint)
+	if err != nil {
+		return err
 	}
 	unchanged := cloudConfigEqual(current, published)
 	if err := ctx.Err(); err != nil {

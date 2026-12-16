@@ -119,8 +119,17 @@
             <label for="cloud-url">{{ $t('config.endpoint') }}</label>
             <el-input
               id="cloud-url" v-model.trim="formConfig.Mode.Endpoint" type="password"
-              autocomplete="new-password" show-password
-              :placeholder="formConfig.Mode.EndpointConfigured === 'true' ? $t('config.keepEndpoint') : 'https://…/config.json'" />
+              autocomplete="new-password" show-password :placeholder="formConfig.Mode.EndpointConfigured === 'true' ? $t('config.keepEndpoint') : 'https://…/config.json'"
+              @input="discoveredTemplates = []" />
+            <label for="cloud-template">{{ $t('config.templates') }}</label>
+            <select
+              id="cloud-template" class="ip-select" :value="formConfig.Mode.Template || ''"
+              :disabled="!configReady || cloudBusy" @change="chooseTemplate(($event.target as HTMLSelectElement).value)"
+            >
+              <option value="">{{ $t('config.autoIdentity') }}</option>
+              <option v-for="name in templateOptions" :key="name" :value="name">{{ name }}</option>
+            </select>
+            <p class="surface-panel__description">{{ $t('config.templateChoice') }}</p>
             <p class="surface-panel__description">{{ $t('config.cloudHint') }}</p>
             <div v-if="!isDirty" role="status">
               {{ cloudStatus }}
@@ -408,6 +417,31 @@
               </el-table-column>
             </el-table>
           </div>
+        </section>
+
+        <section v-if="!cloudMode" class="surface-panel config-view__stack">
+          <div class="surface-panel__header">
+            <h2 class="surface-panel__title">{{ $t('config.templates') }}</h2>
+            <el-button :disabled="!configReady || (formConfig.ProbeTemplates?.length || 0) >= 64" @click="addTemplate">
+              {{ $t('config.addTemplate') }}
+            </el-button>
+          </div>
+          <p class="surface-panel__description">{{ $t('config.templateHint') }}</p>
+          <details
+            v-for="(item, index) in formConfig.ProbeTemplates" :key="index" class="probe-template" :open="activeTemplate === index"
+            @toggle="toggleTemplate(index, ($event.target as HTMLDetailsElement).open)">
+            <summary>{{ item.Name || $t('config.templateName') }} · {{ item.Ping.length }}</summary>
+            <div class="control-row">
+              <el-input v-model="item.Name" maxlength="64" :placeholder="$t('config.templateName')" />
+              <el-button type="danger" plain @click="formConfig.ProbeTemplates?.splice(index, 1)">{{ $t('common.delete') }}</el-button>
+            </div>
+            <div v-if="activeTemplate === index" class="template-targets">
+              <label v-for="target in templateTargets" :key="target.ip">
+                <input v-model="item.Ping" type="checkbox" :value="target.ip" />
+                {{ target.name }} · {{ target.ip }}
+              </label>
+            </div>
+          </details>
         </section>
 
         <section id="config-mapping-settings" class="surface-panel" tabindex="-1">
@@ -778,7 +812,37 @@ const formConfig = createConfigDraft({
 })
 
 const cloudMode = computed(() => formConfig.Mode.Type === 'cloud')
+const discoveredTemplates = ref<string[]>([])
+const templateOptions = computed(() => Array.from(new Set([
+  ...discoveredTemplates.value, ...(formConfig.Mode.Template ? [formConfig.Mode.Template] : [])
+])))
+function chooseTemplate(name: string) {
+  if (name) formConfig.Mode.Template = name
+  else delete formConfig.Mode.Template
+  delete formConfig.Mode.Status
+  delete formConfig.Mode.LastError
+  delete formConfig.Mode.LastSuccTime
+}
+const activeTemplate = ref(-1)
+function toggleTemplate(index: number, open: boolean) {
+  if (open) activeTemplate.value = index
+  else if (activeTemplate.value === index) activeTemplate.value = -1
+}
+function addTemplate() {
+  if (!configReady.value || cloudMode.value) return
+  formConfig.ProbeTemplates ??= reactive([])
+  formConfig.ProbeTemplates.push({ Name: '', Ping: [] })
+  activeTemplate.value = formConfig.ProbeTemplates.length - 1
+}
+const templateTargets = computed(() => orderedNodes(formConfig.Network).flatMap(([, node]) =>
+  [node.Addr, node.AlternateAddr].flatMap(ip =>
+    isValidNodeIP(ip) && !ip.startsWith('127.') && nodeIPKey(ip) !== '[::1]'
+      ? [{ ip, name: node.Name }] : [])))
+
 function cloudFailure(code: string | undefined, fallback: string) {
+  if (code === 'cloud_identity') return t('config.missingIdentity')
+  if (code === 'cloud_template') return t('config.missingTemplate')
+  if (code === 'cloud_conflict') return t('config.templateConflict')
   if (code === 'cloud_invalid') return t('config.cloudInvalid')
   if (code === 'cloud_http') return t('config.cloudHTTP')
   if (code === 'cloud_network') return t('config.cloudNetwork')
@@ -1079,6 +1143,7 @@ const newProvinceName = ref('')
 const newProvinceMapping = shallowRef<Config['Chinamap'] | null>(null)
 
 const closeEditingDialogs = () => {
+  activeTemplate.value = -1
   addNodeVisible.value = false
   addProvinceVisible.value = false
   newNodeNetwork.value = null
@@ -1121,6 +1186,8 @@ const loadConfig = async () => {
     if (Object.values(draft.Network).some((node) => node.Order)) {
       draft.Network = Object.fromEntries(Object.keys(draft.Network).sort().map((addr) => [addr, draft.Network[addr]!]))
     }
+    discoveredTemplates.value = []
+    delete formConfig.ProbeTemplates
     Object.assign(formConfig, createConfigDraft(draft))
     configLoaded.value = true
     validationAttempted.value = false
@@ -1214,6 +1281,7 @@ const normalizeImportedConfig = (value: unknown): Record<string, unknown> | null
   }
 
   return {
+    ProbeTemplates: value.ProbeTemplates ?? undefined,
     Name: value.Name,
     Addr: value.Addr,
     Base: { ...value.Base },
@@ -1243,9 +1311,15 @@ async function runCloud(action: 'test' | 'sync') {
   const syncing = action === 'sync'
   const failure = syncing ? t('config.syncFailed') : t('config.testFailed')
   try {
-    const result = await cloudAction(action, password.value, formConfig.Mode.Endpoint || '', controller.signal)
+    const result = await cloudAction(action, password.value, formConfig.Mode.Endpoint || '',
+      controller.signal, formConfig.Mode.Template || '', names => {
+        if (!isUnmounted) discoveredTemplates.value = names
+      })
     if (isUnmounted) return
     if (result === 'success') ElMessage.success(syncing ? t('config.syncSuccess') : t('config.testSuccess'))
+    else if (result === 'cloud_identity' && !syncing && discoveredTemplates.value.length) {
+      ElMessage.warning(t('config.missingIdentity'))
+    }
     else if (result === 'password') ElMessage.error(t('common.passwordError'))
     else if (result === 'busy') ElMessage.warning(t('config.syncBusy'))
     else ElMessage.error(cloudFailure(result, failure))
@@ -1287,6 +1361,7 @@ const handleSave = async () => {
     if (!isUnmounted) {
       if (submittedConfig.Mode.Endpoint || submittedConfig.Mode.Type === 'local') {
         const mode = submittedConfig.Mode
+        if (mode.Type === 'local') delete mode.Template
         if (mode.Endpoint) {
           delete mode.Endpoint
           mode.EndpointConfigured = 'true'
@@ -1585,6 +1660,9 @@ const deleteNode = async (row: NetworkListItem) => {
     return
   }
   delete network[addr]
+  for (const item of formConfig.ProbeTemplates ?? []) {
+    item.Ping = item.Ping.filter(ip => ip !== addr && ip !== node.AlternateAddr)
+  }
 
   for (const member of Object.values(network)) {
     member.Ping = member.Ping.filter((target) => target !== addr && target !== node.AlternateAddr)
@@ -1634,7 +1712,7 @@ const saveEditNode = () => {
   if (!checkAlternate(newAddr, other, oldAddr)) return
   const oldOther = nodeData.AlternateAddr
   if (oldOther !== other || oldAddr !== newAddr) {
-    for (const member of Object.values(formConfig.Network)) {
+    for (const member of [...Object.values(formConfig.Network), ...(formConfig.ProbeTemplates ?? [])]) {
       member.Ping = member.Ping.flatMap(ip => {
         if (ip === oldAddr) return [other && oldAddr.includes(':') !== newAddr.includes(':') ? other : newAddr]
         if (ip !== oldOther) return [ip]
@@ -2152,4 +2230,10 @@ onUnmounted(() => {
     margin: 0;
   }
 }
+</style>
+
+<style scoped>
+.probe-template summary { cursor: pointer; overflow-wrap: anywhere; padding: 8px 0; }
+.template-targets { display: grid; gap: 8px; max-height: 240px; overflow: auto; margin-top: 12px; }
+.template-targets label { cursor: pointer; overflow-wrap: anywhere; }
 </style>
