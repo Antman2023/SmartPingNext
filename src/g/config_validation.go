@@ -144,6 +144,9 @@ func ValidateConfig(config Config) error {
 		}
 	}
 
+	if err := validateTemplates(config, alternates); err != nil {
+		return err
+	}
 	mappingTargets := 0
 	for province, providers := range config.Chinamap {
 		for carrier, ips := range providers {

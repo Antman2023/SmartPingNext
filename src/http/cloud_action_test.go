@@ -98,3 +98,77 @@ func TestCloudControlsProtectEndpointAndOnlySyncWrites(t *testing.T) {
 		t.Fatal("masked save lost endpoint")
 	}
 }
+
+func TestTemplateSubscriber(t *testing.T) {
+	old, root, client, attempts := g.ConfigSnapshot(), g.Root, g.HttpClient, configPasswordAttempts
+	defer func() { g.SetConfig(old); g.Root, g.HttpClient, configPasswordAttempts = root, client, attempts }()
+	configPasswordAttempts = newPasswordAttemptTracker()
+	g.Root = t.TempDir()
+	if err := os.Mkdir(filepath.Join(g.Root, "conf"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	remote := validTestConfig()
+	remote.Addr = "192.0.2.8"
+	remote.Network = map[string]g.NetworkMember{remote.Addr: {Name: "Singapore", Addr: remote.Addr, AlternateAddr: "2001:db8::8", Smartping: true}}
+	remote.ProbeTemplates = []g.ProbeTemplate{{Name: "Home", Ping: []string{remote.Addr, "2001:db8::8"}}, {Name: "Office", Ping: []string{remote.Addr}}}
+	var removed atomic.Bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		cfg := remote
+		if removed.Load() {
+			cfg.ProbeTemplates = nil
+		}
+		_ = json.NewEncoder(w).Encode(cfg)
+	}))
+	defer server.Close()
+	g.HttpClient = server.Client()
+	local := validTestConfig()
+	local.Name = "Router"
+	local.Password = "test-password"
+	local.Mode = map[string]string{"Type": "cloud", "Endpoint": server.URL}
+	g.SetConfig(local)
+	handler := newAppHandler()
+	call := func(action, template string) (string, []string) {
+		form := url.Values{"password": {local.Password}, "action": {action}, "template": {template}}
+		req := httptest.NewRequest("POST", "/api/cloud.json", strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		var result struct {
+			Status, Error string
+			Templates     []string
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil || result.Status != "true" && result.Error == "" {
+			t.Fatal(rec.Body.String())
+		}
+		return result.Error, result.Templates
+	}
+	if code, names := call("test", ""); code != "cloud_identity" || len(names) != 2 {
+		t.Fatal(code, names)
+	}
+	if code, _ := call("test", "Home"); code != "" {
+		t.Fatal(code)
+	}
+	if len(g.ConfigSnapshot().Network) != len(local.Network) || g.ConfigSnapshot().Mode["Template"] != "" {
+		t.Fatal("test modified configuration")
+	}
+	local.Mode["Template"] = "Home"
+	g.SetConfig(local)
+	for i := 0; i < 2; i++ {
+		if code, _ := call("sync", "Office"); code != "" {
+			t.Fatal(code)
+		}
+		got := g.ConfigSnapshot()
+		self := got.Network[local.Addr]
+		if len(got.Network) != 2 || got.Name != local.Name || got.Port != local.Port || got.Addr != local.Addr || got.Password != local.Password || self.Smartping || len(self.Ping) != 2 || self.Ping[1] != "2001:db8::8" {
+			t.Fatal("incorrect template or identity")
+		}
+		got.ProbeTemplates[0].Ping[0] = "mutated"
+		if g.ConfigSnapshot().ProbeTemplates[0].Ping[0] != remote.Addr {
+			t.Fatal("template snapshot aliases state")
+		}
+	}
+	removed.Store(true)
+	if code, _ := call("sync", ""); code != "cloud_template" || len(g.ConfigSnapshot().Network[local.Addr].Ping) != 2 {
+		t.Fatal("lost saved tasks", code)
+	}
+}

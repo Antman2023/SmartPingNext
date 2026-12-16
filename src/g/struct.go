@@ -1,18 +1,19 @@
 package g
 
 type Config struct {
-	Ver        string                         `json:"Ver"`
-	Port       int                            `json:"Port"`
-	Name       string                         `json:"Name"`
-	Addr       string                         `json:"Addr"`
-	Mode       map[string]string              `json:"Mode"`
-	Base       map[string]int                 `json:"Base"`
-	Topology   map[string]string              `json:"Topology"`
-	Network    map[string]NetworkMember       `json:"Network"`
-	Chinamap   map[string]map[string][]string `json:"Chinamap"`
-	Toollimit  int                            `json:"Toollimit"`
-	Authiplist string                         `json:"Authiplist"`
-	Password   string                         `json:"Password"`
+	ProbeTemplates []ProbeTemplate                `json:"ProbeTemplates,omitempty"`
+	Ver            string                         `json:"Ver"`
+	Port           int                            `json:"Port"`
+	Name           string                         `json:"Name"`
+	Addr           string                         `json:"Addr"`
+	Mode           map[string]string              `json:"Mode"`
+	Base           map[string]int                 `json:"Base"`
+	Topology       map[string]string              `json:"Topology"`
+	Network        map[string]NetworkMember       `json:"Network"`
+	Chinamap       map[string]map[string][]string `json:"Chinamap"`
+	Toollimit      int                            `json:"Toollimit"`
+	Authiplist     string                         `json:"Authiplist"`
+	Password       string                         `json:"Password"`
 }
 
 type NetworkMember struct {

@@ -151,11 +151,21 @@ For `docker run`, first run `docker network create --ipv6 smartping-dual`. Add `
 
 ## Cloud configuration
 
-1. Choose Cloud in Settings and enter the HTTPS URL of the JSON file. Its `Network` must contain the local IP.
+1. Choose Cloud in Settings and enter the HTTPS URL of the JSON file. By default, the local IP must match a remote node. Devices without a match can use a probe template.
 2. Enter the configuration password above and select Test connection. The server downloads and validates without applying changes. Re-enter the password for each operation.
 3. Save to enable automatic sync every minute or select Sync now after saving. Refresh status shows the last successful sync or error. Cloud settings replace network, map, access and probe settings while preserving the local name, port, version and password. Dual-stack nodes use the matched primary address. Failures retain the current configuration. Switch to Local and save to stop synchronization.
 
 Configuration responses omit the cloud URL. When `Mode.EndpointConfigured` is the string `"true"`, leaving the URL blank keeps the stored address. Browser exports are local snapshots without the cloud URL.
+
+### Probe templates for private devices
+
+A dual-stack server can publish tasks to home routers that use `127.0.0.1` locally. Keep the server’s public addresses and leave loopback out of its node list. Upgrade the publisher and subscribers first.
+
+1. On the publisher, use Local mode. Under Settings → Probe templates, add a template such as **Home**, select IPv4 and IPv6 targets, then enter the password and save. Templates define Ping targets only. Map, access and probe settings are shared.
+2. On the router, choose Cloud, enter the configuration URL and local configuration password, then test the connection. If the IP does not match, select **Home** from the template list. Re-enter the password to test again and once more to save. Wait for the next minute or sync manually.
+3. Other devices can share a template or choose different ones. Use automatic IP matching for registered nodes. Templates do not appear as remote nodes or enable reverse probing of private devices.
+
+Subscribers select templates by name. Switch subscribers before renaming or deleting a template. A failed sync keeps the last applied tasks. Subscribers still need authorized access to the configuration URL.
 
 ## Build from Source
 

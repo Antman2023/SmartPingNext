@@ -124,6 +124,7 @@ function reactiveMember(member: NetworkMember): NetworkMember {
 
 export function createConfigDraft(config: Config): Config {
   const draft = { ...config }
+  if (draft.ProbeTemplates) draft.ProbeTemplates = reactive(draft.ProbeTemplates)
   observeField(draft, 'Mode', (value) => reactiveRecord(value))
   observeField(draft, 'Base', (value) => reactiveRecord(value))
   observeField(draft, 'Topology', (value) => reactiveRecord(value))

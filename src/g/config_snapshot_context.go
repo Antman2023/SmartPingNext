@@ -31,6 +31,12 @@ func cloneConfigContext(ctx context.Context, config Config) (Config, error) {
 	if cloned.Topology, err = cloneSnapshotMapContext(ctx, config.Topology, nil); err != nil {
 		return Config{}, err
 	}
+	if config.ProbeTemplates != nil {
+		cloned.ProbeTemplates, err = cloneTemplates(ctx, config.ProbeTemplates)
+		if err != nil {
+			return Config{}, err
+		}
+	}
 	cloned.Network, err = cloneSnapshotMapContext(ctx, config.Network, func(member NetworkMember) (NetworkMember, error) {
 		return cloneNetworkMemberContext(ctx, member)
 	})

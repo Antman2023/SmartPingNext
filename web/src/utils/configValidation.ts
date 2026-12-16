@@ -271,6 +271,21 @@ export const validateConfigForEdit = (config: Config): ConfigValidationIssue | n
     }
   }
 
+  const templates = config.ProbeTemplates ?? []
+  const names = new Set<string>()
+  if (!Array.isArray(templates) || templates.length > 64) return issue('config.templateInvalid')
+  for (const item of templates) {
+    if (!item || typeof item.Name !== 'string' || !item.Name || item.Name.trim() !== item.Name ||
+      [...item.Name].length > 64 || names.has(item.Name) || !Array.isArray(item.Ping) ||
+      !item.Ping.length || item.Ping.length > CONFIG_LIMITS.targetsPerNode ||
+      new Set(item.Ping).size !== item.Ping.length ||
+      item.Ping.some((ip: string) => !isValidNodeIP(ip) || ip.startsWith('127.') ||
+        nodeIPKey(ip) === '[::1]' || (!config.Network[ip] && !aliases.has(ip)))) {
+      return issue('config.templateInvalid')
+    }
+    names.add(item.Name)
+  }
+
   let mappingTargetCount = 0
   for (const [province, providers] of Object.entries(config.Chinamap)) {
     const unsupportedCarrier = Object.keys(providers).find(

@@ -232,3 +232,16 @@ test('validate both IP families and custom line names without accepting duplicat
   cfg.Chinamap.Shanghai!['line:<bad>'] = []
   assert.equal(validateConfigForEdit(cfg)?.key, 'config.validationMappingProvider')
 })
+
+test('probe templates require unique names and existing non-loopback destinations', () => {
+  const cfg = makeConfig()
+  const item = { Name: 'Home', Ping: [cfg.Addr] }
+  cfg.ProbeTemplates = [item]
+  assert.equal(validateConfigForEdit(cfg), null)
+  for (const Ping of [[], ['127.0.0.1'], ['::1'], ['192.0.2.85'], [cfg.Addr, cfg.Addr]]) {
+    cfg.ProbeTemplates = [{ ...item, Ping }]
+    assert.equal(validateConfigForEdit(cfg)?.key, 'config.templateInvalid')
+  }
+  cfg.ProbeTemplates = [item, item]
+  assert.equal(validateConfigForEdit(cfg)?.key, 'config.templateInvalid')
+})
