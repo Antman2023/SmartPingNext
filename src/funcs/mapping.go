@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"smartping/src/g"
 	"smartping/src/internal/contextlock"
 	"smartping/src/nettools"
@@ -93,11 +94,13 @@ func MappingTaskContext(ctx context.Context, carrier string, province string, ip
 	defer wg.Done()
 	logrus.Info("Start MappingTask " + carrier + " " + province + "..")
 	statMap := []g.PingSt{}
+	families := make(map[string][]g.PingSt)
 	for _, ip := range ips {
 		if ctx.Err() != nil {
 			return
 		}
 		logrus.Debug("[func:StartChinaMapPing]", ip)
+		start := len(statMap)
 		ipaddr, err := nettools.ResolveIPContext(ctx, ip)
 		if err == nil {
 			for i := 0; i < probeCount; i++ {
@@ -142,6 +145,19 @@ func MappingTaskContext(ctx context.Context, carrier string, province string, ip
 			stat.RevcPk = 0
 			stat.LossPk = 100
 			statMap = append(statMap, stat)
+		}
+		if addr := net.ParseIP(ip); addr != nil {
+			family := "v6:"
+			if addr.To4() != nil {
+				family = "v4:"
+			}
+			families[family] = append(families[family], statMap[start:]...)
+		}
+	}
+	// Derive both the legacy aggregate and the two families from the same probes.
+	for prefix, samples := range families {
+		if err := storeMappingResultContext(ctx, prefix+carrier, province, aggregateMappingDelay(samples)); err != nil {
+			return
 		}
 	}
 	if err := storeMappingResultContext(ctx, carrier, province, aggregateMappingDelay(statMap)); err != nil {

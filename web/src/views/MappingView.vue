@@ -11,7 +11,7 @@
         <div class="page-kpis">
           <div class="page-kpi">
             <span class="page-kpi__label">{{ $t('common.sources') }}</span>
-            <strong class="page-kpi__value">{{ agents.length }}</strong>
+            <strong class="page-kpi__value">{{ visibleAgents.length }}</strong>
           </div>
           <div class="page-kpi">
             <span class="page-kpi__label">{{ $t('common.selectedDate') }}</span>
@@ -62,11 +62,34 @@
               </p>
             </div>
             <div class="metric-inline">
-              <strong>{{ agents.length }}</strong>
+              <strong>{{ visibleAgents.length }}</strong>
               <span>{{ $t('common.sources') }}</span>
             </div>
           </div>
 
+          <div class="control-row map-filters">
+            <select v-model="family" :disabled="configLoading" class="ip-select" :aria-label="$t('common.ipFamily')" @change="changeFamily">
+              <option value="">{{ $t('common.allFamilies') }}</option>
+              <option value="v4">IPv4</option>
+              <option value="v6">IPv6</option>
+            </select>
+            <label>{{ $t('common.networkLine') }}
+              <select class="ip-select" :value="activeLine" @change="selectedLine = ($event.target as HTMLSelectElement).value">
+                <option v-for="line in lines" :key="line" :value="line">{{ lineLabel(line) }}</option>
+              </select>
+            </label>
+            <label v-if="provinces.length">{{ $t('common.compareProvince') }}
+              <select v-model="province" class="ip-select">
+                <option value="">—</option>
+                <option v-for="name in provinces" :key="name" :value="name">{{ name }}</option>
+              </select>
+            </label>
+          </div>
+          <div v-if="province && provinces.includes(province)" class="control-row map-filters">
+            <span v-for="line in lines" :key="line">
+              {{ lineLabel(line) }} · {{ comparison(line) }}
+            </span>
+          </div>
           <div v-if="hasRetainedMapping" class="mapping-view__refresh-error" role="status">
             <el-icon><Warning /></el-icon>
             <span>{{ $t('common.showingPreviousData') }}</span>
@@ -112,14 +135,14 @@
             <div>
               <h2 class="surface-panel__title">{{ $t('common.nodeList') }}</h2>
               <p class="surface-panel__description">
-                {{ $t('common.sources') }} · {{ agents.length }}
+                {{ $t('common.sources') }} · {{ visibleAgents.length }}
               </p>
             </div>
           </div>
 
           <div class="list-stack">
             <button
-              v-for="agent in agents"
+              v-for="agent in visibleAgents"
               :key="agent.addr"
               type="button"
               class="list-row mapping-view__agent"
@@ -133,7 +156,7 @@
                 <div class="list-row__text">
                   <span class="list-row__title" :title="displayName(agent.name)">{{ displayName(agent.name) }}</span>
                   <span class="list-row__caption">
-                    {{ agent.addr }}<template v-if="agent.cloudLocal"> · {{ $t('config.cloudConfig') }}</template>
+                    {{ addressFor(agent.addr, agent.alternate, family) || agent.addr }}<template v-if="agent.cloudLocal"> · {{ $t('config.cloudConfig') }}</template>
                   </span>
                 </div>
               </div>
@@ -146,7 +169,7 @@
 </template>
 
 <script setup lang="ts">
-import { createMonitorAgent, type MonitorAgent } from '@/composables/useMonitorAgents'
+import { addressFor, createMonitorAgent, type MonitorAgent } from '@/composables/useMonitorAgents'
 import { nodeEndpoint } from '@/utils/nodeEndpoint'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -163,7 +186,6 @@ import { useSidebarStore } from '@/stores/sidebar'
 import { useThemeStore } from '@/stores/theme'
 import { displayName, formatTime } from '@/utils/format'
 import { formatMappingTooltip } from '@/utils/chartTooltip'
-import { preserveLegendSelection } from '@/utils/chartInteraction'
 import { downloadChartImage } from '@/utils/chartExport'
 import { debounce } from '@/utils/debounce'
 import type { ChinaMapData, Config } from '@/types'
@@ -204,12 +226,34 @@ const currentAgentName = computed(() => {
   const matched = agents.value.find((agent) => agent.addr === currentAgent.value)
   return matched ? displayName(matched.name) : currentAgent.value
 })
-const hasMappingData = computed(() => {
-  const data = latestData.value
-  return data
-    ? data.avgdelay.ctcc.length + data.avgdelay.cucc.length + data.avgdelay.cmcc.length > 0
-    : false
+const family = ref('')
+const selectedLine = ref('')
+const province = ref('')
+const visibleAgents = computed(() => agents.value.filter(agent =>
+  agent.addr === config.value?.Addr || addressFor(agent.addr, agent.alternate, family.value)))
+const lineLabel = (key: string) => {
+  const names: Record<string, string> = {
+    ctcc: t('mapping.telecom'), cucc: t('mapping.unicom'), cmcc: t('mapping.mobile')
+  }
+  return key.startsWith('line:') ? key.slice(5) : names[key] || key
+}
+const prefix = computed(() => family.value ? family.value + ':' : '')
+const points = (line: string) => latestData.value?.avgdelay[prefix.value + line] ?? []
+const lines = computed(() => {
+  const keys = Object.keys(latestData.value?.avgdelay ?? {})
+  const custom = keys.filter(key => key.startsWith(prefix.value + 'line:'))
+    .map(key => key.slice(prefix.value.length)).sort()
+  return ['ctcc', 'cucc', 'cmcc', ...custom].filter(key => points(key).length)
 })
+const activeLine = computed(() => lines.value.includes(selectedLine.value)
+  ? selectedLine.value : lines.value[0] || '')
+const provinces = computed(() => Array.from(new Set(lines.value.flatMap(line =>
+  points(line).map(point => point.name)))).sort())
+const comparison = (line: string) => {
+  const value = points(line).find(point => point.name === province.value)?.value
+  return value === undefined ? '—' : value.toFixed(2) + ' ms'
+}
+const hasMappingData = computed(() => !!activeLine.value)
 const lastUpdatedLabel = computed(() =>
   lastUpdatedAt.value ? formatTime(lastUpdatedAt.value) : ''
 )
@@ -345,6 +389,19 @@ const refreshMapping = () => {
   return config.value ? loadMappingData() : loadConfig()
 }
 
+const changeFamily = () => {
+  const agent = visibleAgents.value.find(item => item.addr === currentAgent.value)
+  if (!agent || agent.addr === config.value?.Addr) {
+    if (currentBaseUrl.value) {
+      currentBaseUrl.value = ''
+      currentAgent.value = config.value?.Addr || ''
+      return loadMappingData()
+    }
+    return
+  }
+  return switchAgent(agent)
+}
+
 const switchAgent = async (agent: MonitorAgent) => {
   if (isUnmounted || configLoading.value || !config.value || !agents.value.includes(agent)) {
     return
@@ -355,7 +412,7 @@ const switchAgent = async (agent: MonitorAgent) => {
   agent.loading = true
   currentAgent.value = agent.addr
   currentBaseUrl.value = agent.addr === config.value?.Addr
-    ? '' : `http://${nodeEndpoint(agent.addr, config.value.Port)}`
+    ? '' : `http://${nodeEndpoint(addressFor(agent.addr, agent.alternate, family.value) || agent.addr, config.value.Port)}`
   await loadMappingData()
 }
 
@@ -387,15 +444,6 @@ const updateChart = (data: ChinaMapData) => {
       trigger: 'item',
       formatter: (params) => formatMappingTooltip(Array.isArray(params) ? params[0] ?? {} : params)
     },
-    legend: {
-      orient: 'vertical',
-      right: 24,
-      top: 80,
-      data: [t('mapping.telecom'), t('mapping.unicom'), t('mapping.mobile')],
-      textStyle: {
-        color: secondaryTextColor
-      }
-    },
     visualMap: {
       min: 0,
       max: 200,
@@ -413,39 +461,18 @@ const updateChart = (data: ChinaMapData) => {
         { lte: 50, color: '#1f9f6a' }
       ]
     },
-    series: [
-      {
-        id: 'ctcc',
-        name: t('mapping.telecom'),
-        type: 'map',
-        map: 'china',
-        data: data.avgdelay.ctcc,
-        emphasis: {
-          label: {
-            color: '#ffffff'
-          }
-        }
-      },
-      {
-        id: 'cucc',
-        name: t('mapping.unicom'),
-        type: 'map',
-        map: 'china',
-        data: data.avgdelay.cucc
-      },
-      {
-        id: 'cmcc',
-        name: t('mapping.mobile'),
-        type: 'map',
-        map: 'china',
-        data: data.avgdelay.cmcc
-      }
-    ]
+    series: [{
+      id: 'selected-line',
+      name: lineLabel(activeLine.value),
+      type: 'map',
+      map: 'china',
+      data: data.avgdelay[prefix.value + activeLine.value] ?? [],
+      emphasis: { label: { color: '#ffffff' } }
+    }]
   }
 
   try {
-    preserveLegendSelection(option, chart.getOption())
-    chart.setOption(option)
+    chart.setOption(option, { notMerge: true })
   } catch (error) {
     // Rendering can fail independently of a successful response. Keep the
     // accepted data so the chart retry can draw it without another request.
@@ -540,7 +567,7 @@ watch(
 )
 
 watch(
-  [() => themeStore.theme, locale],
+  [() => themeStore.theme, locale, selectedLine, family],
   () => {
     if (latestData.value) {
       updateChart(latestData.value)
@@ -597,6 +624,14 @@ onUnmounted(() => {
 </script>
 
 <style scoped lang="scss">
+.map-filters {
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+
+  label, span { font-size: 13px; }
+}
+
 .mapping-view__date-kpi {
   font-size: 14px;
 }

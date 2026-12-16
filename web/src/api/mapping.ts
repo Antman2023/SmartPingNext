@@ -14,7 +14,7 @@ const isMappingData = (value: unknown): value is ChinaMapData => {
   )
     return false
   const carriers = data.avgdelay as Record<string, unknown>
-  return ['ctcc', 'cucc', 'cmcc'].every((carrier) => {
+  return ['ctcc', 'cucc', 'cmcc', ...Object.keys(carriers)].every((carrier) => {
     const values = carriers[carrier]
     return (
       Array.isArray(values) &&

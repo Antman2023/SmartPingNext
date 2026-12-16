@@ -23,6 +23,13 @@ const OPTIONAL_BASE_LIMITS = {
   MappingProbeCount: { min: 1, max: 20 }
 } as const
 
+export const validLineName = (name: string) =>
+  /^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,31}$/u.test(name) && name.trim() === name
+
+export const validAlternate = (primary: string, other: string) =>
+  isValidNodeIP(other) && primary.includes(':') !== other.includes(':') &&
+  !other.startsWith('127.') && !['0.0.0.0', '[::]', '[::1]'].includes(nodeIPKey(other))
+
 const MAPPING_CARRIERS = ['ctcc', 'cucc', 'cmcc'] as const
 
 export interface ConfigValidationIssue {
@@ -207,6 +214,7 @@ export const validateConfigForEdit = (config: Config): ConfigValidationIssue | n
     return issue('config.validationLocalNodeMissing')
   }
 
+  const aliases = new Set(networkEntries.map(([, member]) => member.AlternateAddr).filter(Boolean))
   const seenNodes = new Set<string>()
   for (const [address, member] of networkEntries) {
     if (!isValidNodeIP(address) || !isValidNodeIP(member.Addr) || address !== member.Addr) {
@@ -215,6 +223,14 @@ export const validateConfigForEdit = (config: Config): ConfigValidationIssue | n
     const key = nodeIPKey(address)
     if (seenNodes.has(key)) return issue('config.nodeIPExists')
     seenNodes.add(key)
+    if (member.AlternateAddr) {
+      if (!validAlternate(address, member.AlternateAddr)) {
+        return issue('config.validationNodeAddress', { address: member.AlternateAddr })
+      }
+      const alias = nodeIPKey(member.AlternateAddr)
+      if (seenNodes.has(alias)) return issue('config.nodeIPExists')
+      seenNodes.add(alias)
+    }
     if (!member.Name.trim()) {
       return issue('config.validationNamedNode', { address })
     }
@@ -230,7 +246,7 @@ export const validateConfigForEdit = (config: Config): ConfigValidationIssue | n
 
     const seenTargets = new Set<string>()
     for (const target of member.Ping) {
-      if (!isValidNodeIP(target) || !config.Network[target]) {
+      if (!isValidNodeIP(target) || (!config.Network[target] && !aliases.has(target))) {
         return issue('config.validationPingTarget', { source: address, target })
       }
       if (seenTargets.has(target)) {
@@ -258,15 +274,16 @@ export const validateConfigForEdit = (config: Config): ConfigValidationIssue | n
   let mappingTargetCount = 0
   for (const [province, providers] of Object.entries(config.Chinamap)) {
     const unsupportedCarrier = Object.keys(providers).find(
-      (carrier) => !MAPPING_CARRIERS.includes(carrier as (typeof MAPPING_CARRIERS)[number])
+      (carrier) => !(carrier.startsWith('line:') && validLineName(carrier.slice(5))) &&
+        !MAPPING_CARRIERS.includes(carrier as (typeof MAPPING_CARRIERS)[number])
     )
-    if (unsupportedCarrier) {
+    if (unsupportedCarrier !== undefined) {
       return issue('config.validationMappingProvider', {
         province,
         provider: unsupportedCarrier
       })
     }
-    for (const carrier of MAPPING_CARRIERS) {
+    for (const carrier of Object.keys(providers)) {
       const addresses = providers[carrier] ?? []
       mappingTargetCount += addresses.length
       if (mappingTargetCount > CONFIG_LIMITS.mappingTargets) {

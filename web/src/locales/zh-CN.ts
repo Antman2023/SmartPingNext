@@ -9,6 +9,15 @@ export default {
   nodeName: {} as Record<string, string>,
   // 通用
   common: {
+    splitIdentity: '远端返回了另一条探测记录。请将同一服务器的 IPv4 和 IPv6 配置在一个节点中。',
+    ipFamily: '协议',
+    allFamilies: '全部',
+    alternateIP: '另一协议地址（可选）',
+    networkLine: '线路',
+    addLine: '新增线路',
+    lineHint: '线路名须以文字或数字开头，限 32 个字符，可含空格、点、下划线和短横线。',
+    compareProvince: '省份对比',
+    familyHint: '只显示所选协议的目标，其他选择将保留。',
     save: '保存',
     cancel: '取消',
     confirm: '确定',

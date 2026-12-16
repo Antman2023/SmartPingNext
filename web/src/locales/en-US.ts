@@ -11,6 +11,15 @@ export default {
   } as Record<string, string>,
   // Common
   common: {
+    splitIdentity: 'The server reported a different probe record. Pair its IPv4 and IPv6 addresses on one node.',
+    ipFamily: 'Protocol',
+    allFamilies: 'All',
+    alternateIP: 'Other IP family (optional)',
+    networkLine: 'Network',
+    addLine: 'Add network',
+    lineHint: 'Use up to 32 letters, digits, spaces, periods, underscores or hyphens. Start with a letter or digit.',
+    compareProvince: 'Compare by province',
+    familyHint: 'Only matching targets are shown. Other selections are kept.',
     save: 'Save',
     cancel: 'Cancel',
     confirm: 'Confirm',

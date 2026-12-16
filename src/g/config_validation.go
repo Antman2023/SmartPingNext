@@ -22,6 +22,13 @@ const (
 
 var decimalFloatPattern = regexp.MustCompile(`^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$`)
 
+// A prefix keeps custom line names separate from legacy and protocol keys.
+var customLine = regexp.MustCompile(`^line:[\p{L}\p{N}][\p{L}\p{N} ._-]{0,31}$`)
+
+func ValidMappingCarrier(key string) bool {
+	return key == "ctcc" || key == "cucc" || key == "cmcc" || (customLine.MatchString(key) && strings.TrimSpace(key) == key)
+}
+
 func ValidateConfig(config Config) error {
 	if strings.TrimSpace(config.Name) == "" {
 		return errors.New("本机节点名称为空!")
@@ -74,6 +81,17 @@ func ValidateConfig(config Config) error {
 		return errors.New("本机节点未包含在网络配置中!")
 	}
 
+	alternates := make(map[string]bool)
+	for _, node := range config.Network {
+		if addr := node.AlternateAddr; addr != "" {
+			ip := net.ParseIP(addr)
+			if !validNodeIP(addr) || ip.IsLoopback() || ip.IsUnspecified() ||
+				strings.Contains(addr, ":") == strings.Contains(node.Addr, ":") {
+				return fmt.Errorf("非法双栈节点地址 %s", addr)
+			}
+			alternates[addr] = true
+		}
+	}
 	seenNodes := make(map[string]bool, len(config.Network))
 	for key, member := range config.Network {
 		if !validNodeIP(key) || !validNodeIP(member.Addr) || key != member.Addr {
@@ -87,6 +105,13 @@ func ValidateConfig(config Config) error {
 			return fmt.Errorf("重复节点 IP %s", key)
 		}
 		seenNodes[canonical] = true
+		if member.AlternateAddr != "" {
+			alias := normalizeIP(member.AlternateAddr)
+			if seenNodes[alias] {
+				return fmt.Errorf("重复节点 IP %s", alias)
+			}
+			seenNodes[alias] = true
+		}
 		if strings.TrimSpace(member.Name) == "" {
 			return fmt.Errorf("Ping节点测试网络信息错误!(%s 节点名称为空)", key)
 		}
@@ -98,7 +123,7 @@ func ValidateConfig(config Config) error {
 			if !validNodeIP(target) {
 				return fmt.Errorf("Ping节点测试网络信息错误!(非法目标IP %s)", target)
 			}
-			if _, ok := config.Network[target]; !ok {
+			if _, ok := config.Network[target]; !ok && !alternates[target] {
 				return fmt.Errorf("Ping节点测试网络信息错误!(目标节点不存在 %s)", target)
 			}
 			if _, exists := seenPingTargets[target]; exists {
@@ -120,10 +145,9 @@ func ValidateConfig(config Config) error {
 	}
 
 	mappingTargets := 0
-	allowedMappingCarriers := map[string]struct{}{"ctcc": {}, "cucc": {}, "cmcc": {}}
 	for province, providers := range config.Chinamap {
 		for carrier, ips := range providers {
-			if _, ok := allowedMappingCarriers[carrier]; !ok {
+			if !ValidMappingCarrier(carrier) {
 				return fmt.Errorf("非法 Mapping 运营商!(%s: %s)", province, carrier)
 			}
 			mappingTargets += len(ips)

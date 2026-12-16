@@ -45,6 +45,11 @@ interface ConfigSetup {
   handleImportFile: (file: { raw: { size?: number; text: () => Promise<string> } }) => Promise<void>
   newNodeName: vue.Ref<string>
   newNodeAddr: vue.Ref<string>
+  newAlternate: vue.Ref<string>
+  editAlternate: vue.Ref<string>
+  pingFamily: vue.Ref<string>
+  lineName: vue.Ref<string>
+  addLine: () => void
   addNodeVisible: vue.Ref<boolean>
   showAddNode: () => void
   editNodeName: vue.Ref<string>
@@ -69,7 +74,7 @@ interface ConfigSetup {
   topoTargetQuery: vue.Ref<string>
   visibleTopoTargets: vue.ComputedRef<{ Addr: string; enabled: boolean }[]>
   selectedTopoTargetCount: vue.ComputedRef<number>
-  chinaMapIps: { ctcc: string; cucc: string; cmcc: string }
+  chinaMapIps: Record<string, string>
   saveChinaMap: () => void
   newProvinceName: vue.Ref<string>
   addProvinceVisible: vue.Ref<boolean>
@@ -2200,4 +2205,64 @@ test('cloud test does not save and sync requires a clean draft and password', as
   await view.runCloud('sync')
   assert.equal(cloudAction.mock.callCount(), 2)
   assert.equal(loadConfig.mock.callCount(), 2)
+})
+
+test('paired node edits keep family selections independent and remove obsolete aliases', async t => {
+  const { view } = createView(t)
+  await view.loadConfig()
+  view.showAddNode()
+  view.newNodeName.value = 'Tokyo'
+  view.newNodeAddr.value = '192.0.2.11'
+  view.newAlternate.value = '2001:db8::11'
+  view.addNode()
+  const local = view.networkList.value.find(row => row.isSelf)!
+  const peer = view.networkList.value.find(row => row.Name === 'Tokyo')!
+  view.editPingConfig(local)
+  for (const family of ['v4', 'v6']) {
+    view.pingFamily.value = family
+    const visible = view.visiblePingTargets.value
+    assert.ok(visible.every(row => row.Addr.includes(':') === (family === 'v6')))
+    view.updateTargetSelection(visible, 'all')
+  }
+  view.savePingConfig()
+  assert.ok(local._original.Ping.includes('192.0.2.11'))
+  assert.ok(local._original.Ping.includes('2001:db8::11'))
+  view.showEditNode(peer)
+  view.editAlternate.value = '2001:db8::12'
+  view.saveEditNode()
+  assert.ok(local._original.Ping.includes('2001:db8::12'))
+  assert.ok(!local._original.Ping.includes('2001:db8::11'))
+})
+
+test('custom lines survive province changes and save both families', async t => {
+  const { view } = createView(t)
+  await view.loadConfig()
+  for (const name of ['Shanghai', 'Beijing']) {
+    view.formConfig.Chinamap[name] = { ctcc: [], cucc: [], cmcc: [] }
+  }
+  view.editChinaMap('Shanghai')
+  view.lineName.value = '教育网'
+  view.addLine()
+  view.chinaMapIps['line:教育网'] = '192.0.2.13\n2001:db8::13'
+  view.saveChinaMap()
+  view.editChinaMap('Beijing')
+  assert.equal(view.chinaMapIps['line:教育网'], undefined)
+  view.editChinaMap('Shanghai')
+  assert.equal(view.chinaMapIps['line:教育网'], '192.0.2.13\n2001:db8::13')
+})
+
+test('import recognizes the local node by its paired IPv6 address', async t => {
+  const { view } = createView(t)
+  await view.loadConfig()
+  const candidate = JSON.parse(JSON.stringify(view.formConfig)) as Config
+  view.formConfig.Addr = '2001:0db8::1'
+  candidate.Addr = '192.0.2.1'
+  candidate.Network = {
+    [candidate.Addr]: { Name: 'Router', Addr: candidate.Addr, AlternateAddr: '2001:db8::1',
+      Smartping: true, Ping: [], Topology: [] }
+  }
+  view.importExportPassword.value = 'password'
+  await view.handleImportFile({ raw: { text: async () => JSON.stringify(candidate) } })
+  assert.equal(view.formConfig.Addr, candidate.Addr)
+  assert.equal(view.formConfig.Network[candidate.Addr]?.AlternateAddr, '2001:db8::1')
 })

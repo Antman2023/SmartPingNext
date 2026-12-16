@@ -1,5 +1,6 @@
 // 配置相关类型
 export interface NetworkMember {
+  AlternateAddr?: string
   Order?: number
   Name: string
   Addr: string
@@ -36,6 +37,7 @@ export interface TopologySettings {
 }
 
 export interface ChinaMapProvider {
+  [line: string]: string[]
   ctcc: string[]
   cucc: string[]
   cmcc: string[]
@@ -90,6 +92,7 @@ export interface ChinaMapData {
   text: string
   subtext: string
   avgdelay: {
+    [line: string]: MapVal[]
     ctcc: MapVal[]
     cucc: MapVal[]
     cmcc: MapVal[]

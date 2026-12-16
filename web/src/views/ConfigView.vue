@@ -349,7 +349,12 @@
                 </template>
               </el-table-column>
               <el-table-column prop="Name" :label="$t('config.nodeName')" min-width="108" />
-              <el-table-column prop="Addr" :label="$t('config.nodeIP')" min-width="130" />
+              <el-table-column :label="$t('config.nodeIP')" min-width="150">
+                <template #default="{ row }">
+                  <div>{{ row.Addr }}</div>
+                  <div v-if="row._original.AlternateAddr">{{ row._original.AlternateAddr }}</div>
+                </template>
+              </el-table-column>
               <el-table-column width="98" align="center">
                 <template #header>
                   <el-tooltip :content="$t('config.probeHint')" placement="top">
@@ -428,6 +433,9 @@
               <span>{{ $t('mapping.telecom') }} {{ provData.ctcc?.length || 0 }}</span>
               <span>{{ $t('mapping.unicom') }} {{ provData.cucc?.length || 0 }}</span>
               <span>{{ $t('mapping.mobile') }} {{ provData.cmcc?.length || 0 }}</span>
+              <template v-for="(ips, key) in provData" :key="key">
+                <span v-if="String(key).startsWith('line:')">{{ String(key).slice(5) }} {{ ips.length }}</span>
+              </template>
             </button>
           </div>
         </section>
@@ -441,6 +449,9 @@
         </el-form-item>
         <el-form-item :label="$t('config.nodeIP')">
           <el-input v-model="newNodeAddr" :placeholder="$t('config.pleaseEnterIP')" />
+        </el-form-item>
+        <el-form-item :label="$t('common.alternateIP')">
+          <el-input v-model.trim="newAlternate" :placeholder="newNodeAddr.includes(':') ? 'IPv4' : 'IPv6'" />
         </el-form-item>
       </el-form>
       <template #footer>
@@ -457,6 +468,9 @@
         <el-form-item :label="$t('config.nodeIP')">
           <el-input v-model="editNodeAddr" :placeholder="$t('config.pleaseEnterIP')" />
         </el-form-item>
+        <el-form-item :label="$t('common.alternateIP')">
+          <el-input v-model.trim="editAlternate" :placeholder="editNodeAddr.includes(':') ? 'IPv4' : 'IPv6'" />
+        </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="editNodeVisible = false">{{ $t('common.cancel') }}</el-button>
@@ -468,6 +482,12 @@
       <p class="config-view__dialog-tip">
         {{ $t('config.selectPingTargets', { name: currentPingNode?.node.Name }) }}
       </p>
+      <select v-model="pingFamily" class="ip-select" :aria-label="$t('common.ipFamily')">
+          <option value="">{{ $t('common.allFamilies') }}</option>
+          <option value="v4">IPv4</option>
+          <option value="v6">IPv6</option>
+        </select>
+      <span v-if="pingFamily"> {{ $t('common.familyHint') }}</span>
       <target-selection-toolbar
         v-model="pingTargetQuery"
         :disabled="!configReady"
@@ -611,7 +631,11 @@
       "
       width="640px"
     >
-      <el-tabs v-model="chinaMapTab">
+      <div class="control-row">
+        <el-input v-model="lineName" :placeholder="$t('common.networkLine') + ' · CN2 / CERNET'" @keyup.enter="addLine" />
+        <el-button @click="addLine">{{ $t('common.addLine') }}</el-button>
+      </div>
+      <el-tabs v-model="chinaMapTab" @tab-remove="removeLine(String($event))">
         <el-tab-pane :label="`${$t('mapping.telecom')} (CTCC)`" name="ctcc">
           <el-form-item class="config-view__ip-editor" :error="chinaMapValidationError('ctcc')">
             <el-input
@@ -643,6 +667,13 @@
               :placeholder="$t('config.eachLineOneIP')"
               @input="clearChinaMapValidation('cmcc')"
             />
+          </el-form-item>
+        </el-tab-pane>
+        <el-tab-pane v-for="key in customLines" :key="key" :label="key.slice(5)" :name="key" closable>
+          <el-form-item class="config-view__ip-editor" :error="chinaMapValidationError(key)">
+            <el-input
+v-model="chinaMapIps[key]" type="textarea" :rows="6"
+              :placeholder="$t('config.eachLineOneIP')" @input="clearChinaMapValidation(key)" />
           </el-form-item>
         </el-tab-pane>
       </el-tabs>
@@ -703,6 +734,8 @@ import {
   CONFIG_LIMITS,
   isValidNodeIP,
   nodeIPKey,
+  validAlternate,
+  validLineName,
   validateConfigForEdit,
   type ConfigValidationIssue
 } from '@/utils/configValidation'
@@ -908,11 +941,13 @@ const focusValidationIssue = async (validationIssue: ConfigValidationIssue) => {
 const addNodeVisible = ref(false)
 const newNodeName = ref('')
 const newNodeAddr = ref('')
+const newAlternate = ref('')
 const newNodeNetwork = shallowRef<Config['Network'] | null>(null)
 
 const editNodeVisible = ref(false)
 const editNodeName = ref('')
 const editNodeAddr = ref('')
+const editAlternate = ref('')
 
 interface NodeEditSession {
   network: Config['Network']
@@ -954,7 +989,12 @@ const pingConfigVisible = ref(false)
 const currentPingNode = shallowRef<NodeEditSession | null>(null)
 const pingTargetList = ref<TargetItem[]>([])
 const pingTargetQuery = ref('')
-const visiblePingTargets = computed(() => filterTargets(pingTargetList.value, pingTargetQuery.value))
+const pingFamily = ref('')
+const visiblePingTargets = computed(() => filterTargets(pingTargetList.value, pingTargetQuery.value)
+  .filter(({ Addr }) => !pingFamily.value || (
+    Addr.includes(':') === (pingFamily.value === 'v6') &&
+    !Addr.startsWith('127.') && nodeIPKey(Addr) !== '[::1]'
+  )))
 const selectedPingTargets = computed(() => pingTargetList.value.filter((row) => row.enabled))
 const selectedPingTargetCount = computed(() => selectedPingTargets.value.length)
 
@@ -981,7 +1021,7 @@ const showValidationIssue = (validationIssue: ConfigValidationIssue) => {
 }
 
 const chinaMapVisible = ref(false)
-type ChinaMapProviderKey = 'ctcc' | 'cucc' | 'cmcc'
+type ChinaMapProviderKey = string
 
 const chinaMapTab = ref<ChinaMapProviderKey>('ctcc')
 const currentProvince = ref('')
@@ -996,11 +1036,29 @@ const isCurrentProvinceEdit = (session: ProvinceEditSession | null): session is 
   formConfig.Chinamap === session.mapping && currentProvince.value === session.province &&
   Object.prototype.hasOwnProperty.call(session.mapping, session.province) &&
   session.mapping[session.province] === session.providers
-const chinaMapIps = reactive({
+const chinaMapIps = reactive<Record<string, string>>({
   ctcc: '',
   cucc: '',
   cmcc: ''
 })
+const lineName = ref('')
+const customLines = computed(() => Object.keys(chinaMapIps).filter(key => key.startsWith('line:')))
+const addLine = () => {
+  const name = lineName.value.trim()
+  if (!validLineName(name)) {
+    ElMessage.warning(t('common.lineHint'))
+    return
+  }
+  const key = 'line:' + name
+  chinaMapIps[key] ??= ''
+  chinaMapTab.value = key
+  lineName.value = ''
+}
+const removeLine = (key: string) => {
+  if (!key.startsWith('line:')) return
+  delete chinaMapIps[key]
+  chinaMapTab.value = 'ctcc'
+}
 const chinaMapValidationIssue = ref<{
   provider: ChinaMapProviderKey
   address: string
@@ -1108,6 +1166,7 @@ const normalizeImportedConfig = (value: unknown): Record<string, unknown> | null
         !Number.isInteger(rawMember.Order) || rawMember.Order < 0 || rawMember.Order > CONFIG_LIMITS.networkNodes)) ||
       typeof rawMember.Name !== 'string' ||
       typeof rawMember.Addr !== 'string' ||
+      (rawMember.AlternateAddr !== undefined && typeof rawMember.AlternateAddr !== 'string') ||
       (rawMember.Smartping !== undefined && typeof rawMember.Smartping !== 'boolean') ||
       (rawMember.Ping != null &&
         (!Array.isArray(rawMember.Ping) ||
@@ -1135,8 +1194,9 @@ const normalizeImportedConfig = (value: unknown): Record<string, unknown> | null
       if (rawProviders != null && !isRecord(rawProviders)) {
         return null
       }
-      for (const provider of ['ctcc', 'cucc', 'cmcc']) {
+      for (const provider of Object.keys(rawProviders ?? {})) {
         const addresses = rawProviders?.[provider]
+        if (provider.startsWith('line:') && addresses == null) return null
         if (
           addresses != null &&
           (!Array.isArray(addresses) || addresses.some((address) => typeof address !== 'string'))
@@ -1393,6 +1453,12 @@ const handleImportFile = async (file: UploadFile) => {
         Addr: currentAddr,
         Port: currentPort
       } as Config
+      if (!candidate.Network[currentAddr] && isValidNodeIP(currentAddr)) {
+        const key = nodeIPKey(currentAddr)
+        const match = Object.values(candidate.Network).find(node =>
+          isValidNodeIP(node.AlternateAddr) && nodeIPKey(node.AlternateAddr) === key)
+        if (match) candidate.Addr = match.Addr
+      }
       const validationIssue = validateConfigForEdit(candidate)
       if (validationIssue) {
         showValidationIssue(validationIssue)
@@ -1427,14 +1493,28 @@ const showAddNode = () => {
   newNodeNetwork.value = formConfig.Network
   newNodeName.value = ''
   newNodeAddr.value = ''
+  newAlternate.value = ''
   addNodeVisible.value = true
 }
 
 const nodeExists = (address: string, except?: string) => {
   const key = nodeIPKey(address)
-  return Object.keys(formConfig.Network).some((ip) =>
-    ip !== except && isValidNodeIP(ip) && nodeIPKey(ip) === key
+  return Object.entries(formConfig.Network).some(([ip, node]) =>
+    ip !== except && [ip, node.AlternateAddr].some(value => isValidNodeIP(value) && nodeIPKey(value) === key)
   )
+}
+
+const checkAlternate = (addr: string, other: string, except?: string) => {
+  if (!other) return true
+  if (!validAlternate(addr, other)) {
+    ElMessage.warning(t('config.pleaseEnterValidIP'))
+    return false
+  }
+  if (nodeExists(other, except)) {
+    ElMessage.warning(t('config.nodeIPExists'))
+    return false
+  }
+  return true
 }
 
 const addNode = () => {
@@ -1451,6 +1531,7 @@ const addNode = () => {
   }
 
   const addr = newNodeAddr.value.trim()
+  if (!checkAlternate(addr, newAlternate.value)) return
   if (nodeExists(addr)) {
     ElMessage.warning(t('config.nodeIPExists'))
     return
@@ -1462,6 +1543,7 @@ const addNode = () => {
 
   formConfig.Network[addr] = {
     Name: newNodeName.value.trim(),
+    ...(newAlternate.value && { AlternateAddr: newAlternate.value }),
     Addr: addr,
     Smartping: false,
     Ping: [],
@@ -1505,7 +1587,7 @@ const deleteNode = async (row: NetworkListItem) => {
   delete network[addr]
 
   for (const member of Object.values(network)) {
-    member.Ping = member.Ping.filter((target) => target !== addr)
+    member.Ping = member.Ping.filter((target) => target !== addr && target !== node.AlternateAddr)
     member.Topology = member.Topology.filter((topology) => topology.Addr !== addr)
   }
   ElMessage.success(t('config.nodeDeleted'))
@@ -1517,6 +1599,7 @@ const showEditNode = (row: NetworkListItem) => {
   currentNodeEdit.value = session
   editNodeName.value = row.Name
   editNodeAddr.value = row.Addr
+  editAlternate.value = session.node.AlternateAddr || ''
   editNodeVisible.value = true
 }
 
@@ -1547,6 +1630,21 @@ const saveEditNode = () => {
     return
   }
 
+  const other = editAlternate.value
+  if (!checkAlternate(newAddr, other, oldAddr)) return
+  const oldOther = nodeData.AlternateAddr
+  if (oldOther !== other || oldAddr !== newAddr) {
+    for (const member of Object.values(formConfig.Network)) {
+      member.Ping = member.Ping.flatMap(ip => {
+        if (ip === oldAddr) return [other && oldAddr.includes(':') !== newAddr.includes(':') ? other : newAddr]
+        if (ip !== oldOther) return [ip]
+        if (!other) return []
+        return [oldAddr.includes(':') !== newAddr.includes(':') ? newAddr : other]
+      })
+    }
+  }
+  if (other) nodeData.AlternateAddr = other
+  else delete nodeData.AlternateAddr
   nodeData.Name = newName
   nodeData.Addr = newAddr
 
@@ -1555,11 +1653,6 @@ const saveEditNode = () => {
     delete formConfig.Network[oldAddr]
 
     for (const [, member] of orderedNodes(formConfig.Network)) {
-      const pingIndex = member.Ping.indexOf(oldAddr)
-      if (pingIndex !== -1) {
-        member.Ping[pingIndex] = newAddr
-      }
-
       for (const topology of member.Topology) {
         if (topology.Addr === oldAddr) {
           topology.Addr = newAddr
@@ -1601,15 +1694,17 @@ const editPingConfig = (row: NetworkListItem) => {
   if (!session) return
   currentPingNode.value = session
   pingTargetQuery.value = ''
+  pingFamily.value = ''
   const currentPingTargets = new Set(session.node.Ping)
 
   pingTargetList.value = orderedNodes(formConfig.Network)
-    .map(([addr, network]) => ({
-      _original: network,
-      Name: network.Name,
-      Addr: addr,
-      enabled: currentPingTargets.has(addr)
-    }))
+    .flatMap(([addr, network]) => (network.AlternateAddr ? [addr, network.AlternateAddr] : [addr])
+      .map(ip => ({
+        _original: network,
+        Name: network.Name,
+        Addr: ip,
+        enabled: currentPingTargets.has(ip)
+      })))
 
   pingConfigVisible.value = true
 }
@@ -1621,7 +1716,8 @@ const savePingConfig = () => {
   }
 
   const selected = selectedPingTargets.value
-  if (selected.some((item) => session.network[item.Addr] !== item._original)) {
+  if (selected.some(({ Addr, _original }) => session.network[_original.Addr] !== _original ||
+    (Addr !== _original.Addr && Addr !== _original.AlternateAddr))) {
     pingConfigVisible.value = false
     return
   }
@@ -1715,7 +1811,12 @@ const editChinaMap = (province: string) => {
   chinaMapTab.value = 'ctcc'
   chinaMapValidationIssue.value = null
 
-  const provinceData = formConfig.Chinamap[province] || {}
+  const provinceData = formConfig.Chinamap[province]!
+  lineName.value = ''
+  for (const key of customLines.value) delete chinaMapIps[key]
+  for (const [key, ips] of Object.entries(provinceData)) {
+    if (key.startsWith('line:')) chinaMapIps[key] = ips.join('\n')
+  }
   chinaMapIps.ctcc = (provinceData.ctcc || []).join('\n')
   chinaMapIps.cucc = (provinceData.cucc || []).join('\n')
   chinaMapIps.cmcc = (provinceData.cmcc || []).join('\n')
@@ -1736,10 +1837,11 @@ const saveChinaMap = () => {
       .filter((ip) => ip.length > 0)
   }
 
-  const providers = {
-    ctcc: parseIps(chinaMapIps.ctcc),
-    cucc: parseIps(chinaMapIps.cucc),
-    cmcc: parseIps(chinaMapIps.cmcc)
+  const providers: Config['Chinamap'][string] = {
+    ...Object.fromEntries(customLines.value.map(key => [key, parseIps(chinaMapIps[key]!)])),
+    ctcc: parseIps(chinaMapIps.ctcc!),
+    cucc: parseIps(chinaMapIps.cucc!),
+    cmcc: parseIps(chinaMapIps.cmcc!)
   }
   for (const [provider, addresses] of Object.entries(providers) as Array<
     [ChinaMapProviderKey, string[]]

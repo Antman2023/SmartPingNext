@@ -709,3 +709,14 @@ html.sidebar-open body {
   .surface-panel, .monitor-tile { background: var(--color-bg-secondary); }
   .el-dialog { --el-dialog-bg-color: var(--color-bg-secondary); }
 }
+
+.ip-select {
+  max-width: 100%;
+  padding: 6px 10px;
+  color: var(--color-text-primary);
+  background: var(--color-bg-primary);
+  border: 1px solid var(--color-border-light);
+  border-radius: var(--radius-md);
+  font: inherit;
+  font-size: 13px;
+}

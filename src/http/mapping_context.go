@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"smartping/src/g"
+	"strings"
 )
 
 func decodeMappingData(raw string) (map[string][]g.MapVal, error) {
@@ -30,7 +31,14 @@ func decodeMappingDataContext(ctx context.Context, raw string) (map[string][]g.M
 		return nil, err
 	}
 	normalized := emptyMappingData()
-	for carrier := range normalized {
+	for carrier := range stored {
+		name := strings.TrimPrefix(carrier, "v4:")
+		if name == carrier {
+			name = strings.TrimPrefix(carrier, "v6:")
+		}
+		if !g.ValidMappingCarrier(name) {
+			continue
+		}
 		samples := stored[carrier]
 		var values []g.MapVal
 		for index, sample := range samples {

@@ -218,3 +218,17 @@ test('IPv6 local, Ping, topology and mapping addresses retain their configured k
   cfg.Network[alias] = { ...cfg.Network[cfg.Addr]!, Addr: alias }
   assert.equal(validateConfigForEdit(cfg)?.key, 'config.nodeIPExists')
 })
+
+test('validate both IP families and custom line names without accepting duplicate aliases', () => {
+  const cfg = makeConfig()
+  const peer = cfg.Network['198.51.100.2']!
+  peer.AlternateAddr = '2001:db8::2'
+  cfg.Network[cfg.Addr]!.Ping.push(peer.AlternateAddr)
+  cfg.Chinamap.Shanghai!['line:教育网'] = [peer.AlternateAddr]
+  assert.equal(validateConfigForEdit(cfg), null)
+  cfg.Network[cfg.Addr]!.AlternateAddr = '2001:0db8::2'
+  assert.equal(validateConfigForEdit(cfg)?.key, 'config.nodeIPExists')
+  delete cfg.Network[cfg.Addr]!.AlternateAddr
+  cfg.Chinamap.Shanghai!['line:<bad>'] = []
+  assert.equal(validateConfigForEdit(cfg)?.key, 'config.validationMappingProvider')
+})

@@ -64,7 +64,7 @@ interface MonitorSetup {
   isRefreshing: vue.Ref<boolean>
   lastUpdatedAt: vue.Ref<Date | null>
   loadAllCharts: () => Promise<void>
-  loadConfig: () => Promise<void>
+  loadConfig: (agent?: MonitorAgent, family?: string) => Promise<void>
   configLoading: vue.Ref<boolean>
   detailVisible: vue.Ref<boolean>
   detailTitle: vue.ComputedRef<string>
@@ -346,6 +346,50 @@ for (const name of ['DashboardView', 'ReverseView']) {
     assert.deepEqual([...dispatched].sort(), [...addresses].sort())
     assert.equal(view.loadedTargets.value, addresses.length)
     assert.equal(view.isRefreshing.value, false)
+  })
+
+  test(`${name}: IPv6 charts and details use the paired endpoint and exact target`, async (t) => {
+    const { view, targets, getPing, fetchConfig } = createView(t)
+    const a = '192.0.2.1'
+    const b = '192.0.2.2'
+    const a6 = '2001:db8::1'
+    const b6 = '2001:db8::2'
+    const entry = { Addr: a, Port: 8899, Base: { Refresh: 1 }, Network: {
+      [a]: { Name: 'A', Addr: a, AlternateAddr: a6, Smartping: true, Ping: [b, b6] },
+      [b]: { Name: 'B', Addr: b, AlternateAddr: b6, Smartping: true, Ping: [a, a6] }
+    } }
+    fetchConfig.mock.mockImplementation(async () => entry)
+    await view.loadConfig(undefined, 'v6')
+    assert.equal(targets.value.length, 1)
+    const remote = view.agents.value[1]!
+    fetchConfig.mock.mockImplementationOnce(async () => ({ ...entry, Addr: b }))
+    await view.switchAgent(remote)
+    assert.equal(fetchConfig.mock.calls.at(-1)?.arguments[0], 'http://[2001:db8::2]:8899')
+    assert.equal(targets.value.length, 1)
+    const expected = name === 'DashboardView'
+      ? ['http://[2001:db8::2]:8899', a6] : ['http://[2001:db8::1]:8899', b6]
+    assert.deepEqual(Array.from(getPing.mock.calls.at(-1)!.arguments).slice(0, 2), expected)
+    await view.showDetail(targets.value[0]!)
+    assert.deepEqual(Array.from(getPing.mock.calls.at(-1)!.arguments).slice(0, 2), expected)
+    await view.loadConfig(undefined, 'v4')
+    assert.equal(targets.value.length, 1)
+    assert.equal(getPing.mock.calls.at(-1)?.arguments[name === 'DashboardView' ? 0 : 1], name === 'DashboardView' ? b : a)
+  })
+
+  test(`${name}: a split IPv6 record cannot display the IPv4 server as the selected probe`, async t => {
+    const { view, fetchConfig, showWarning } = createView(t)
+    const home = '192.0.2.1'
+    const remote = '192.0.2.2'
+    const split = '2001:db8::2'
+    const Network = Object.fromEntries([home, remote, split].map(Addr =>
+      [Addr, { Addr, Name: Addr, Smartping: true, Ping: [] }]))
+    const cfg = { Network, Addr: home, Port: 8899, Base: { Refresh: 1 } }
+    fetchConfig.mock.mockImplementation(async () => cfg)
+    await view.loadConfig()
+    fetchConfig.mock.mockImplementationOnce(async () => ({ ...cfg, Addr: remote }))
+    await view.switchAgent(view.agents.value.find(agent => agent.addr === split)!)
+    assert.equal(view.currentAgent.value, home)
+    assert.equal(showWarning.mock.calls.at(-1)?.arguments[0], 'common.splitIdentity')
   })
 
   test(`${name}: cloud sync keeps the entry server name only on its own row`, async (t) => {
