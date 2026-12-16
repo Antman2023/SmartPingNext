@@ -206,3 +206,8 @@ node scripts/sync-embed.mjs
 ## 致谢
 
 本项目基于 [smartping/smartping](https://github.com/smartping/smartping) 开发。感谢原作者和所有提交代码、反馈问题及提供复现截图的用户。
+
+特别感谢以下用户通过 Issue 提出建议，帮助我们改进 SmartPingNext。
+
+- [@mouyuemoyu](https://github.com/mouyuemoyu) 建议按平均延迟或丢包率对检测结果排序，并支持批量选择 Ping 目标（[#3](https://github.com/Antman2023/SmartPingNext/issues/3)）。
+- [@lloyd18](https://github.com/lloyd18) 建议增加 IPv6 支持和云端配置管理界面，并允许用户调整节点顺序和每页目标数。还多次提供截图，复测移动端布局并反馈深色模式下的显示问题（[#10](https://github.com/Antman2023/SmartPingNext/issues/10)、[#12](https://github.com/Antman2023/SmartPingNext/issues/12)、[#14](https://github.com/Antman2023/SmartPingNext/issues/14)）。
