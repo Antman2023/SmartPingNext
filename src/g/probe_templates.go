@@ -101,14 +101,15 @@ func resolveCloud(current, downloaded Config, endpoint string) (Config, error) {
 // Only the subscriber can opt in. Validate the publisher's data before
 // applying overrides, even when a local selection will replace it.
 func applyLocalPreferences(c *Config, current Config) {
-	for _, key := range []string{"KeepLocalPing", "KeepLocalOrder"} {
+	for _, key := range []string{"KeepLocalPing", "KeepLocalOrder", "KeepLocalTopology"} {
 		delete(c.Mode, key)
 		if current.Mode[key] == "true" {
 			c.Mode[key] = "true"
 		}
 	}
 	keepPing, keepOrder := c.Mode["KeepLocalPing"] == "true", c.Mode["KeepLocalOrder"] == "true"
-	if !keepPing && !keepOrder {
+	keepTopology := c.Mode["KeepLocalTopology"] == "true"
+	if !keepPing && !keepOrder && !keepTopology {
 		return
 	}
 
@@ -137,15 +138,32 @@ func applyLocalPreferences(c *Config, current Config) {
 	}
 	previous, existed := old[normalizeIP(current.Addr)]
 	self, exists := c.Network[c.Addr]
-	if keepPing && existed && exists {
+	if !existed || !exists {
+		return
+	}
+	if keepPing {
 		self.Ping = []string{}
 		for _, target := range previous.Ping {
 			if addr, ok := addresses[normalizeIP(target)]; ok {
 				self.Ping = append(self.Ping, addr)
 			}
 		}
-		c.Network[c.Addr] = self
 	}
+	if keepTopology {
+		// Rules reference primary addresses. Never redirect alerts to a different node.
+		self.Topology = []map[string]string{}
+		for _, rule := range previous.Topology {
+			addr := addresses[normalizeIP(rule["Addr"])]
+			target, ok := c.Network[addr]
+			if !ok || addr == c.Addr {
+				continue
+			}
+			local := maps.Clone(rule)
+			local["Addr"], local["Name"] = addr, target.Name
+			self.Topology = append(self.Topology, local)
+		}
+	}
+	c.Network[c.Addr] = self
 }
 
 func CheckCloudTemplate(ctx context.Context, endpoint string, choice *string) ([]string, error) {

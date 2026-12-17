@@ -30,7 +30,7 @@
             />
           </header>
 
-          <div v-if="configLoading && !config" class="empty-state" aria-live="polite">
+          <div v-if="configLoading && (!config || searching)" class="empty-state" aria-live="polite">
             <el-icon class="is-loading"><Loading /></el-icon>
             <span>{{ $t('common.loading') }}</span>
           </div>
@@ -106,7 +106,7 @@
         </section>
       </div>
 
-      <aside v-if="visibleAgents.length && (visibleAgents.length > 1 || visibleAgents[0]?.addr !== currentAgent)" class="page-aside page-aside--narrow">
+      <aside v-if="visibleAgents.length && (searching || visibleAgents.length > 1 || visibleAgents[0]?.addr !== currentAgent)" class="page-aside page-aside--narrow">
         <section class="surface-panel surface-panel--soft">
           <div class="surface-panel__header">
             <div>
@@ -124,7 +124,7 @@
               type="button"
               class="list-row reverse-view__agent"
               :class="{ 'is-active': currentAgent === agent.addr }"
-              :disabled="configLoading"
+              :disabled="configLoading && !searching"
               :aria-pressed="currentAgent === agent.addr"
               @click="switchAgent(agent)"
             >
@@ -323,6 +323,39 @@ const changeFamily = async (event: Event) => {
   await loadConfig(selectedFor(next), next)
 }
 
+function targetsFor(cfg: Config, next: string) {
+  const targets: ReverseTarget[] = []
+  const alternate = cfg.Network[cfg.Addr]?.AlternateAddr
+  const destinations = alternate ? [cfg.Addr, alternate] : [cfg.Addr]
+  for (const [addr, network] of Object.entries(cfg.Network)) {
+    if (addr === cfg.Addr) continue
+    for (const targetIp of destinations) {
+      const protocol = ipFamily(targetIp)
+      if (!addressFor(targetIp, undefined, next) || !network.Ping.includes(targetIp)) continue
+      const source = addressFor(addr, network.AlternateAddr, protocol) ||
+        (!next && addressFor(addr, network.AlternateAddr, ''))
+      if (!source) continue
+      targets.push({
+        fromName: alternate ? network.Name + ' · IP' + protocol : network.Name,
+        fromAddr: source,
+        fromPort: cfg.Port,
+        chartData: null,
+        loading: false,
+        error: false,
+        targetIp
+      })
+    }
+  }
+  return targets
+}
+
+function hasSamples({ chartData }: ReverseTarget) {
+  return chartData && [chartData.losspk, chartData.avgdelay, chartData.mindelay, chartData.maxdelay]
+    .some(series => series.some(value => value !== '-'))
+}
+
+const searching = ref(false)
+
 const loadConfig = async (agent?: MonitorAgent, next = family.value) => {
   if (isUnmounted) return
   // Invalidate detail synchronously; the dialog watcher runs on a later tick.
@@ -343,6 +376,7 @@ const loadConfig = async (agent?: MonitorAgent, next = family.value) => {
   const controller = new AbortController()
   configAbortController = controller
   const requestId = ++configRequestId
+  searching.value = false
   configLoading.value = true
   configError.value = false
   try {
@@ -363,27 +397,37 @@ const loadConfig = async (agent?: MonitorAgent, next = family.value) => {
     lastUpdatedAt.value = null
     acceptConfig(cfg, agent)
 
-    reverseTargets.value = []
-    const alternate = cfg.Network[cfg.Addr]?.AlternateAddr
-    const destinations = alternate ? [cfg.Addr, alternate] : [cfg.Addr]
-    for (const [addr, network] of Object.entries(cfg.Network)) {
-      if (addr === cfg.Addr) continue
-      for (const targetIp of destinations) {
-        const protocol = ipFamily(targetIp)
-        if (!addressFor(targetIp, undefined, next) || !network.Ping.includes(targetIp)) continue
-        const source = addressFor(addr, network.AlternateAddr, protocol) ||
-          (!next && addressFor(addr, network.AlternateAddr, ''))
-        if (!source) continue
-        reverseTargets.value.push({
-          fromName: alternate ? network.Name + ' · IP' + protocol : network.Name,
-          fromAddr: source,
-          fromPort: cfg.Port,
-          chartData: null,
-          loading: false,
-          error: false,
-          targetIp
-        })
+    reverseTargets.value = targetsFor(cfg, next)
+
+    // Only the entry server knows which probes are reachable. Keep its list
+    // while checking each remote's own configuration in sidebar order.
+    if (!agent && !selectedFor(next) && visibleAgents.value.length) {
+      searching.value = true
+      for (const candidate of visibleAgents.value) {
+        candidate.loading = true
+        try {
+          const remote = await fetchProxyConfig(proxyFor(candidate, next), controller.signal)
+          if (controller.signal.aborted || isUnmounted || requestId !== configRequestId) return
+          if (splitIdentity(remote, candidate, next)) continue
+          const targets = targetsFor(remote, next)
+          if (!targets.length) continue
+          acceptConfig(remote, candidate)
+          config.value = remote
+          reverseTargets.value = targets
+          await loadAllCharts()
+          if (controller.signal.aborted || isUnmounted || requestId !== configRequestId) return
+          if (reverseTargets.value.some(hasSamples)) return
+          lastUpdatedAt.value = null
+        } catch {
+          if (controller.signal.aborted || isUnmounted || requestId !== configRequestId) return
+        } finally {
+          candidate.loading = false
+        }
       }
+      acceptConfig(cfg)
+      config.value = cfg
+      reverseTargets.value = []
+      return
     }
 
     configLoading.value = false
@@ -402,6 +446,7 @@ const loadConfig = async (agent?: MonitorAgent, next = family.value) => {
       configAbortController = null
     }
     if (!isUnmounted && requestId === configRequestId) {
+      searching.value = false
       configLoading.value = false
     }
   }
@@ -463,7 +508,7 @@ const loadChartData = async (target: ReverseTarget, requestId: number, signal: A
 }
 
 const switchAgent = async (agent: MonitorAgent) => {
-  if (isUnmounted || configLoading.value || !config.value || !agents.value.includes(agent)) return
+  if (isUnmounted || (configLoading.value && !searching.value) || !config.value || !agents.value.includes(agent)) return
   agent.loading = true
   try {
     await loadConfig(agent)
@@ -600,7 +645,7 @@ const refreshChartsIfVisible = () => {
 
 const refreshMonitor = () => {
   if (isUnmounted || configLoading.value || isRefreshing.value) return
-  if (config.value) {
+  if (config.value && (reverseTargets.value.length || selectedFor(family.value))) {
     return loadAllCharts()
   }
   return loadConfig()

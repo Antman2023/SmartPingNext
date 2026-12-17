@@ -130,14 +130,21 @@
               <option v-for="name in templateOptions" :key="name" :value="name">{{ name }}</option>
             </select>
             <p class="surface-panel__description">{{ $t('config.templateChoice') }}</p>
-            <label>
-              <input v-model="formConfig.Mode.KeepLocalPing" type="checkbox" true-value="true" false-value="false" />
-              {{ $t('config.keepLocalPing') }}
-            </label>
-            <label>
-              <input v-model="formConfig.Mode.KeepLocalOrder" type="checkbox" true-value="true" false-value="false" />
-              {{ $t('config.keepLocalOrder') }}
-            </label>
+            <fieldset class="local-preferences">
+              <legend>{{ $t('config.keepLocal') }}</legend>
+              <label>
+                <input v-model="formConfig.Mode.KeepLocalOrder" type="checkbox" true-value="true" false-value="false" />
+                {{ $t('config.keepLocalOrder') }}
+              </label>
+              <label>
+                <input v-model="formConfig.Mode.KeepLocalPing" type="checkbox" true-value="true" false-value="false" />
+                {{ $t('config.keepLocalPing') }}
+              </label>
+              <label>
+                <input v-model="formConfig.Mode.KeepLocalTopology" type="checkbox" true-value="true" false-value="false" />
+                {{ $t('config.topoConfig') }}
+              </label>
+            </fieldset>
             <p class="surface-panel__description">{{ $t('config.cloudHint') }}</p>
             <div v-if="!isDirty" role="status">
               {{ cloudStatus }}
@@ -390,7 +397,7 @@
               <el-table-column :label="$t('common.operation')" width="294">
                 <template #default="{ row }">
                   <div class="node-actions">
-                    <el-button v-if="!cloudMode" size="small" @click="showEditNode(row as NetworkListItem)">{{
+                    <el-button v-if="!cloudMode || row.isSelf" size="small" @click="showEditNode(row as NetworkListItem)">{{
                       $t('common.edit')
                     }}</el-button>
                     <el-button
@@ -401,9 +408,9 @@
                       {{ $t('config.pingConfig') }}
                     </el-button>
                     <el-button
-                      v-if="!cloudMode"
+                      v-if="!cloudMode || row.isSelf"
                       size="small"
-                      :disabled="!row.isSelf && !row._original.Smartping"
+                      :disabled="cloudMode ? formConfig.Mode.KeepLocalTopology !== 'true' : !row.isSelf && !row._original.Smartping"
                       @click="editTopoConfig(row as NetworkListItem)"
                     >
                       {{ $t('config.topoConfig') }}
@@ -510,10 +517,10 @@
           <el-input v-model="editNodeName" :placeholder="$t('config.pleaseEnterNodeName')" />
         </el-form-item>
         <el-form-item :label="$t('config.nodeIP')">
-          <el-input v-model="editNodeAddr" :placeholder="$t('config.pleaseEnterIP')" />
+          <el-input v-model="editNodeAddr" :disabled="cloudMode" :placeholder="$t('config.pleaseEnterIP')" />
         </el-form-item>
         <el-form-item :label="$t('common.alternateIP')">
-          <el-input v-model.trim="editAlternate" :placeholder="editNodeAddr.includes(':') ? 'IPv4' : 'IPv6'" />
+          <el-input v-model.trim="editAlternate" :disabled="cloudMode" :placeholder="editNodeAddr.includes(':') ? 'IPv4' : 'IPv6'" />
         </el-form-item>
       </el-form>
       <template #footer>
@@ -883,7 +890,7 @@ const networkList = computed(() => {
 
   return orderedNodes(formConfig.Network).map(([addr, network]) => ({
     _original: network,
-    Name: network.Name,
+    Name: cloudMode.value && addr === formConfig.Addr ? formConfig.Name : network.Name,
     Addr: addr,
     Smartping: network.Smartping,
     Ping: network.Ping,
@@ -1376,6 +1383,7 @@ const handleSave = async () => {
           delete mode.Template
           delete mode.KeepLocalPing
           delete mode.KeepLocalOrder
+          delete mode.KeepLocalTopology
         }
         if (mode.Endpoint) {
           delete mode.Endpoint
@@ -1712,6 +1720,14 @@ const saveEditNode = () => {
   const oldAddr = session.addr
   const newAddr = editNodeAddr.value.trim()
   const newName = editNodeName.value.trim()
+
+  if (cloudMode.value) {
+    if (oldAddr !== formConfig.Addr) return
+    formConfig.Name = newName
+    editNodeVisible.value = false
+    ElMessage.success(t('config.nodeUpdated'))
+    return
+  }
 
   if (oldAddr !== newAddr && nodeExists(newAddr, oldAddr)) {
     ElMessage.warning(t('config.nodeIPExists'))
@@ -2220,6 +2236,22 @@ onUnmounted(() => {
   }
 }
 .mode-options { display: flex; gap: 12px; font-size: 14px; }
+.local-preferences {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.local-preferences label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
 [inert] { opacity: .65; }
 .node-sort { margin-bottom: 12px; font-size: 13px; }
 .order-controls {

@@ -169,12 +169,15 @@ Subscribers select templates by name. Switch subscribers before renaming or dele
 
 ### Keep local settings in Cloud mode
 
-A template can select addresses from multiple nodes. After the first sync, enable either option under Settings → Cloud, edit the node table, enter your password and save. Both options default to off. Turn an option off and save to restore the cloud setting on the next successful sync.
+After the first sync, choose the settings to keep under Settings → Cloud → Keep local. Edit the node table, enter your password and save. All three options default to off. Turn an option off and save to restore the cloud setting on the next successful sync.
 
-- **Keep local Ping targets** lets you edit Ping targets on the local row. Clearing all targets stops local probes. Removed addresses drop out automatically. Select new addresses manually. Other nodes still use their published targets.
-- **Keep local node order** preserves the order set by dragging, moving or sorting nodes. New nodes follow ranked nodes.
+- **Node order** preserves the order set by dragging, moving or sorting nodes. New nodes follow ranked nodes.
+- **Ping targets** lets you edit Ping targets on the local row. Clearing all targets stops local probes. Removed addresses drop out automatically. Select new addresses manually.
+- **Topology Config** keeps local targets and alert thresholds. Target names follow cloud updates. Rules are removed when their primary addresses disappear. Other nodes still use the published rules.
 
-Reverse monitoring skips loopback addresses (127.0.0.0/8 and ::1). A dual-stack node can still use its other address. LAN and VPN addresses remain available. Use forward monitoring to see local results on a loopback-only device.
+Choose **Edit** on the local row to rename this device. Both addresses are read-only in Cloud mode to preserve node matching.
+
+Reverse monitoring skips loopback addresses (127.0.0.0/8 and ::1). Dual-stack, LAN and VPN addresses remain available. On a loopback-only device the page selects the first probe in the list with reverse monitoring data. You can choose another probe at any time. Use forward monitoring for local results.
 
 ## Build from Source
 
