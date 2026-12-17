@@ -142,10 +142,20 @@
               </datalist>
               <p class="surface-panel__description">{{ $t('config.templateChoice') }}</p>
             </template>
-            <details :key="cloudRole" :open="cloudRole === 'subscriber'">
+            <template v-if="switchingToManaged">
+              <label for="managed-node">{{ $t('config.managedNode') }}</label>
+              <select id="managed-node" v-model="managedNode" class="ip-select" :disabled="saving || cloudBusy">
+                <option value="">{{ $t('config.autoIdentity') }} · {{ formConfig.Addr }}</option>
+                <option v-for="node in managedCandidates" :key="node.Addr" :value="node.Addr">
+                  {{ displayName(node.Name) }} · {{ node.Addr }}{{ node.AlternateAddr ? ' / ' + node.AlternateAddr : '' }}
+                </option>
+              </select>
+              <p class="surface-panel__description">{{ $t('config.managedNodeHint') }}</p>
+            </template>
+            <details :key="cloudRole">
               <summary>{{ $t('config.advancedCloud') }}</summary>
-              <fieldset class="local-preferences">
-                <legend>{{ $t('config.keepLocal') }}</legend>
+              <div class="local-preferences" role="group" :aria-label="$t('config.keepLocal')">
+                <span>{{ $t('config.keepLocal') }}</span>
                 <label>
                   <input v-model="formConfig.Mode.KeepLocalOrder" type="checkbox" true-value="true" false-value="false" />
                   {{ $t('config.keepLocalOrder') }}
@@ -158,7 +168,7 @@
                   <input v-model="formConfig.Mode.KeepLocalTopology" type="checkbox" true-value="true" false-value="false" />
                   {{ $t('config.topoConfig') }}
                 </label>
-              </fieldset>
+              </div>
             </details>
             <p class="surface-panel__description">{{ $t('config.cloudHint') }}</p>
             <div v-if="!isDirty" role="status">
@@ -845,7 +855,15 @@ const formConfig = createConfigDraft({
 
 const cloudMode = computed(() => formConfig.Mode.Type === 'cloud')
 const cloudRole = computed(() => formConfig.Mode.Role || (formConfig.Mode.Template ? 'subscriber' : 'managed'))
+const wasSubscriber = ref(false)
+const managedNode = ref('')
+const switchingToManaged = computed(() => cloudMode.value && wasSubscriber.value && cloudRole.value === 'managed')
+const managedCandidates = computed(() => orderedNodes(formConfig.Network)
+  .map(([, node]) => node)
+  .filter(node => node.Smartping && node.Addr !== formConfig.Addr &&
+    !node.Addr.startsWith('127.') && nodeIPKey(node.Addr) !== '[::1]'))
 function changeEndpoint() {
+  managedNode.value = ''
   discoveredTemplates.value = []
   formConfig.Mode.Role = cloudRole.value
 }
@@ -854,6 +872,7 @@ function chooseMode(mode: string) {
   if (mode === 'cloud' && !formConfig.Mode.Role && !formConfig.Mode.Template) formConfig.Mode.Role = 'managed'
 }
 function chooseRole(role: string) {
+  managedNode.value = ''
   formConfig.Mode.Role = role
   chooseTemplate('')
   const keep = role === 'subscriber' ? 'true' : 'false'
@@ -1238,6 +1257,8 @@ const loadConfig = async () => {
     discoveredTemplates.value = []
     delete formConfig.ProbeTemplates
     Object.assign(formConfig, createConfigDraft(draft))
+    wasSubscriber.value = cloudMode.value && cloudRole.value === 'subscriber'
+    managedNode.value = ''
     configLoaded.value = true
     validationAttempted.value = false
     savedSnapshot.value = serializeConfig(formConfig)
@@ -1363,7 +1384,7 @@ async function runCloud(action: 'test' | 'sync') {
     const result = await cloudAction(action, password.value, formConfig.Mode.Endpoint || '',
       controller.signal, formConfig.Mode.Template || '', names => {
         if (!isUnmounted) discoveredTemplates.value = names
-      }, cloudRole.value)
+      }, cloudRole.value, switchingToManaged.value ? managedNode.value : '')
     if (isUnmounted) return
     if (result === 'success') ElMessage.success(syncing ? t('config.syncSuccess') : t('config.testSuccess'))
     else if (result === 'cloud_identity' && !syncing && discoveredTemplates.value.length) {
@@ -1405,6 +1426,9 @@ const handleSave = async () => {
   saving.value = true
   const submittedConfig = JSON.parse(JSON.stringify(formConfig)) as Config
   const submittedSnapshot = serializeConfig(submittedConfig)
+  // Point at an existing row only in the submitted copy. Failed saves leave
+  // the original local row and selection available for retry.
+  if (switchingToManaged.value && managedNode.value) submittedConfig.Addr = managedNode.value
   try {
     await configStore.saveConfig(submittedConfig, password.value, controller.signal)
     if (!isUnmounted) {
@@ -2279,13 +2303,16 @@ onUnmounted(() => {
 .local-preferences {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px 12px;
+  align-items: center;
+  gap: 6px 8px;
+  font-size: 13px;
   min-width: 0;
   margin: 0;
   padding: 0;
   border: 0;
 }
 
+.local-preferences input { margin: 0; }
 .local-preferences label {
   display: inline-flex;
   align-items: center;

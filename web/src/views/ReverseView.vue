@@ -483,9 +483,12 @@ const loadAllCharts = async () => {
   targets.forEach((target) => (target.loading = true))
   isRefreshing.value = true
   try {
+    // Give small initial batches a chance to reach a fast source sooner.
+    // Keep the normal request budget on refresh and for large networks.
+    const workers = searching.value && targets.length > 4 && targets.length <= 12 ? 6 : 4
     await loadMonitorCharts(
       targets,
-      4,
+      workers,
       () => visibleTargets.value,
       (target) => loadChartData(target, requestId, controller.signal),
       controller.signal

@@ -164,6 +164,14 @@ Both roles require access to the configuration URL. Subscribers retain the local
 
 Sync runs every minute. Use Sync now or Refresh status as needed. Switch to Local and save to stop synchronization. Configuration responses omit the URL. When `Mode.EndpointConfigured` is the string `"true"`, leaving the URL blank keeps the stored address. Browser exports omit the URL.
 
+### Switch from Subscriber to Managed
+
+1. Register this device on the publisher and enable it as a probe. Put both addresses of a dual-stack device on one row. Wait for that row to sync or choose Sync now while still in Subscriber mode.
+2. Choose Managed on the subscriber. Under Local node, select the device and check its name and addresses.
+3. Enter the local configuration password once and save. The server verifies the probe against the latest published configuration and applies both addresses. There is no need to switch to Local or delete a duplicate row. Failed verification leaves the subscription active.
+
+Advanced options start collapsed in both roles. Switching to Managed turns off all three overrides by default. Expand the section before saving to keep selected settings. Retained Ping targets exclude the device’s new primary and alternate addresses.
+
 ### Probe templates for private devices
 
 To share a target list, create a template under Settings → Probe templates on the publisher and select IPv4 or IPv6 targets. Subscribers can enter the template name directly or use Test connection to discover names. Entering a name turns off the local Ping override by default to follow template updates. Switch subscribers before renaming or deleting their template.

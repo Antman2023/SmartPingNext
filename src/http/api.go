@@ -610,7 +610,7 @@ func handleCloudAction(w http.ResponseWriter, r *http.Request) {
 			value := r.PostForm.Get("template")
 			choice = &value
 		}
-		templates, err = g.CheckCloudTemplate(r.Context(), endpoint, choice, r.PostForm.Get("role"))
+		templates, err = g.CheckCloudTemplate(r.Context(), endpoint, choice, r.PostForm.Get("role"), r.PostForm.Get("managedNode"))
 	case "sync":
 		err = funcs.SyncCloud(r.Context())
 	default:

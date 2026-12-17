@@ -464,6 +464,36 @@ for (const name of ['DashboardView', 'ReverseView']) {
       assert.equal(targets.value.length, 0)
     })
 
+    test('initial reverse selection reaches a fast sixth source while five are pending', async t => {
+      const { view, fetchConfig, getPing } = createView(t)
+      const local = '127.0.0.1'
+      const peer = '10.0.0.1'
+      const node = (Addr: string) => ({ Name: Addr, Addr, Ping: [peer], Smartping: true })
+      const entry = { Addr: local, Port: 8899, Base: { Refresh: 1 }, Network: { [local]: node(local), [peer]: node(peer) } }
+      const sources = Object.fromEntries(Array.from({ length: 6 }, (_, i) => {
+        const ip = '10.0.0.' + (i + 2)
+        return [ip, node(ip)]
+      }))
+      fetchConfig.mock.mockImplementation(async url => typeof url !== 'string' ? entry : {
+        ...entry, Addr: peer, Network: { [peer]: node(peer), ...sources }
+      })
+      let release!: () => void
+      const gate = new Promise<void>(resolve => { release = resolve })
+      getPing.mock.mockImplementation(async url => {
+        if (!String(url).includes('10.0.0.7')) await gate
+        return sample
+      })
+      const pending = view.loadConfig()
+      await setImmediate()
+      try {
+        assert.equal(view.configLoading.value, false)
+        assert.equal(view.loadedTargets.value, 1)
+      } finally {
+        release()
+        await pending
+      }
+    })
+
     test('Reverse monitoring reveals the first useful chart while a slower chart is pending', async t => {
       const { view, targets, fetchConfig, getPing } = createView(t)
       const local = '127.0.0.1'

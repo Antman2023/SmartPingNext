@@ -269,6 +269,8 @@ export default {
     autoIdentity: 'Match local IP automatically',
     managed: 'Managed',
     subscriber: 'Subscriber',
+    managedNode: 'Local node',
+    managedNodeHint: 'Select the probe registered for this device. Saving verifies the node and uses its current addresses. Sync in Subscriber mode first if it is missing.',
     managedHint: 'For registered peers. The local IP must match a primary or alternate address on the publisher.',
     subscriberHint: 'For unregistered devices. Start with the publisher and non-loopback probes, then customize targets locally.',
     advancedCloud: 'Advanced options',
