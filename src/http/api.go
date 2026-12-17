@@ -565,6 +565,7 @@ func prepareWebMode(mode map[string]string) {
 		delete(mode, "Template")
 		delete(mode, "KeepLocalPing")
 		delete(mode, "KeepLocalOrder")
+		delete(mode, "KeepLocalTopology")
 	}
 	current, endpoint := g.CloudModeSnapshot()
 	if mode["EndpointConfigured"] == "true" && mode["Endpoint"] == "" {

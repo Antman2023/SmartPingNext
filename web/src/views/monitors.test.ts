@@ -425,6 +425,61 @@ for (const name of ['DashboardView', 'ReverseView']) {
   })
 
   if (name === 'ReverseView') {
+    test('Reverse monitoring selects the first working probe after offline, empty and failed probes', async t => {
+      const { view, targets, fetchConfig, getPing } = createView(t)
+      const home = '127.0.0.1'
+      const peers = ['10.0.0.1', '10.0.0.2', '10.0.0.3', '10.0.0.4', '10.0.0.5', '10.0.0.6']
+      const source = '10.0.0.9'
+      const node = (Addr: string, Ping: string[] = []) => ({ Name: Addr, Addr, Smartping: true, Ping })
+      const entry = { Addr: home, Port: 8899, Base: { Refresh: 1 },
+        Network: Object.fromEntries([home, ...peers].map(ip => [ip, node(ip)])) }
+      fetchConfig.mock.mockImplementation(async url => {
+        if (typeof url !== 'string') return entry
+        const Addr = new URL(url).hostname
+        if (Addr === peers[0]) throw new Error('offline')
+        return { ...entry, Addr, Network: { [Addr]: node(Addr), [source]: node(source, Addr === peers[1] ? [] : [Addr]) } }
+      })
+      const empty = { ...sample, avgdelay: ['-'], mindelay: ['-'], maxdelay: ['-'], losspk: ['-'] }
+      getPing.mock.mockImplementation(async (_, target) => {
+        if (target === peers[2]) throw new Error('offline')
+        if (target === peers[3]) return empty
+        return { ...empty, losspk: ['100'] }
+      })
+      await view.loadConfig()
+      assert.equal(fetchConfig.mock.callCount(), 6)
+      assert.equal(getPing.mock.callCount(), 3)
+      assert.equal(view.currentAgent.value, peers[4])
+      assert.equal(targets.value[0]?.targetIp, peers[4])
+      assert.equal(view.visibleAgents.value.length, peers.length)
+      await view.switchAgent(view.visibleAgents.value[1]!)
+      assert.equal(view.currentAgent.value, peers[1])
+      assert.equal(targets.value.length, 0)
+    })
+
+    test('Manual selection supersedes pending automatic probe selection', async t => {
+      const { view, fetchConfig } = createView(t)
+      const home = '127.0.0.1'
+      const a = '10.0.0.1'
+      const b = '10.0.0.2'
+      const entry = { Addr: home, Port: 8899, Base: { Refresh: 1 },
+        Network: Object.fromEntries([home, a, b].map(Addr => [Addr, { Name: Addr, Addr, Ping: [], Smartping: true }])) }
+      let finish!: () => void
+      const gate = new Promise<void>(resolve => { finish = resolve })
+      fetchConfig.mock.mockImplementation(async url => {
+        if (typeof url !== 'string') return entry
+        const Addr = new URL(url).hostname
+        if (Addr === a) await gate
+        return { ...entry, Addr }
+      })
+      const pending = view.loadConfig()
+      await setImmediate()
+      await view.switchAgent(view.visibleAgents.value[1]!)
+      finish()
+      await pending
+      assert.equal(view.currentAgent.value, b)
+      assert.equal(fetchConfig.mock.callCount(), 3)
+    })
+
     test('Reverse monitoring skips loopback sources and destinations but keeps LAN and dual-stack peers', async t => {
       const { view, targets, getPing, fetchConfig } = createView(t)
       const local = '127.9.8.7'
