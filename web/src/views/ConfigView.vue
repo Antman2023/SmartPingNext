@@ -802,7 +802,7 @@ import {
 } from 'element-plus'
 import TargetSelectionToolbar from '@/components/common/TargetSelectionToolbar.vue'
 import { useConfigStore } from '@/stores/config'
-import { orderedNodes } from '@/utils/configResponse'
+import { orderedAddresses, orderedNodes } from '@/utils/configResponse'
 import { createConfigDraft } from '@/utils/configDraft'
 import { isRequestCanceled } from '@/api'
 import { cloudAction, getConfigUrl, verifyConfigPassword, type PasswordVerificationResult } from '@/api/config'
@@ -903,7 +903,7 @@ function addTemplate() {
   activeTemplate.value = formConfig.ProbeTemplates.length - 1
 }
 const templateTargets = computed(() => orderedNodes(formConfig.Network).flatMap(([, node]) =>
-  [node.Addr, node.AlternateAddr].flatMap(ip =>
+  orderedAddresses(node.Addr, node.AlternateAddr).flatMap(ip =>
     isValidNodeIP(ip) && !ip.startsWith('127.') && nodeIPKey(ip) !== '[::1]'
       ? [{ ip, name: node.Name }] : [])))
 
@@ -1871,7 +1871,7 @@ const editPingConfig = (row: NetworkListItem) => {
 
   pingTargetList.value = orderedNodes(formConfig.Network)
     .filter(([addr]) => !cloudMode.value || cloudRole.value !== 'subscriber' || addr !== formConfig.Addr)
-    .flatMap(([addr, network]) => (network.AlternateAddr ? [addr, network.AlternateAddr] : [addr])
+    .flatMap(([addr, network]) => orderedAddresses(addr, network.AlternateAddr)
       .map(ip => ({
         _original: network,
         Name: network.Name,

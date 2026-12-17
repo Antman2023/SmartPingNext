@@ -69,7 +69,7 @@ func resolveCloud(current, downloaded Config, endpoint string) (Config, error) {
 
 // Only the subscriber can opt in. Validate the publisher's data before
 // applying overrides, even when a local selection will replace it.
-func applyLocalPreferences(c *Config, current Config, seedPing bool) {
+func applyLocalPreferences(c *Config, current Config, initialSubscription bool) {
 	for _, key := range []string{"KeepLocalPing", "KeepLocalOrder", "KeepLocalTopology"} {
 		delete(c.Mode, key)
 		if current.Mode[key] == "true" {
@@ -83,8 +83,12 @@ func applyLocalPreferences(c *Config, current Config, seedPing bool) {
 	}
 
 	c.Network = maps.Clone(c.Network)
+	// On first subscription, seed an unranked local network from the publisher.
+	// Later syncs must respect an explicit reset to unranked order.
+	hasLocalOrder := false
 	old := make(map[string]NetworkMember, len(current.Network))
 	for addr, node := range current.Network {
+		hasLocalOrder = hasLocalOrder || node.Order > 0
 		old[normalizeIP(addr)] = node
 		if node.AlternateAddr != "" {
 			old[normalizeIP(node.AlternateAddr)] = node
@@ -96,7 +100,7 @@ func applyLocalPreferences(c *Config, current Config, seedPing bool) {
 		if node.AlternateAddr != "" {
 			addresses[normalizeIP(node.AlternateAddr)] = node.AlternateAddr
 		}
-		if keepOrder {
+		if keepOrder && (!initialSubscription || hasLocalOrder) {
 			previous, found := old[normalizeIP(addr)]
 			if !found && node.AlternateAddr != "" {
 				previous = old[normalizeIP(node.AlternateAddr)]
@@ -110,7 +114,7 @@ func applyLocalPreferences(c *Config, current Config, seedPing bool) {
 	if !existed || !exists {
 		return
 	}
-	if keepPing && !seedPing {
+	if keepPing && !initialSubscription {
 		self.Ping = []string{}
 		for _, target := range previous.Ping {
 			if addr, ok := addresses[normalizeIP(target)]; ok {
