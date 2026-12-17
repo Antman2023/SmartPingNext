@@ -113,7 +113,7 @@ These two entries in `Network` let A and B probe each other over both protocols.
 
 - Switch between IPv4 and IPv6 in the Ping editor to select each set of targets. The editor keeps both selections in the existing `Ping` list. The destination determines ICMPv4 or ICMPv6. The operating system selects the source address.
 - Forward monitoring filters by destination. Reverse monitoring looks for the selected node’s corresponding address in other nodes’ `Ping` lists. Remote probes need a reachable web service on the selected protocol. The local entry remains available to switch back.
-- Cloud sync matches the configured local IP against either `Addr` or `AlternateAddr` and uses the matched node’s primary address as its identity. It does not scan interfaces. Topology rules still reference the primary address.
+- Managed mode matches the configured local IP against either `Addr` or `AlternateAddr` and uses the matched node’s primary address as its identity. It does not scan interfaces. Topology rules still reference the primary address.
 - **Back up your configuration and upgrade all probes before migrating.** Single-address configurations continue to work. For servers previously split into two entries, combine and deduplicate their `Ping` lists in the exported file, move the second address into `AlternateAddr`, remove the duplicate record and review topology references before importing or distributing the file. Preserve the original IPv6 spelling to keep historical samples accessible.
 
 ### Latency map
@@ -151,25 +151,26 @@ For `docker run`, first run `docker network create --ipv6 smartping-dual`. Add `
 
 ## Cloud configuration
 
-1. Choose Cloud in Settings and enter the HTTPS URL of the JSON file. By default, the local IP must match a remote node. Devices without a match can use a probe template.
-2. Enter the configuration password above and select Test connection. The server downloads and validates without applying changes. Re-enter the password for each operation.
-3. Save to enable automatic sync every minute or select Sync now after saving. Refresh status shows the last successful sync or error. Cloud settings replace network, map, access and probe settings while preserving the local name, port, version and password. Dual-stack nodes use the matched primary address. Failures retain the current configuration. Switch to Local and save to stop synchronization.
+Choose Settings → Cloud, select a role, enter the HTTPS configuration URL and your local configuration password, then save. The first save downloads, validates and applies the configuration. Failure leaves the previous configuration intact. Test connection is optional and does not save changes.
 
-Configuration responses omit the cloud URL. When `Mode.EndpointConfigured` is the string `"true"`, leaving the URL blank keeps the stored address. Browser exports are local snapshots without the cloud URL.
+| Role | Intended devices | Defaults |
+|---|---|---|
+| Managed | Registered peers | The local IP must match a primary or alternate address. A mismatch reports an error without changing roles. Advanced options are collapsed and all three local overrides are off. |
+| Subscriber | Unregistered public devices or private routers that initiate probes | No template required. All three local overrides are on. Use Managed for a registered non-loopback IP. |
+
+For a home router using `127.0.0.1`, choose Subscriber and leave the template blank. The initial selection includes non-loopback addresses of the publisher and other probes, even when the publisher does not ping itself. External targets are available in the local row’s Ping settings. Subscribing does not register the router as a remote probe.
+
+Both roles require access to the configuration URL. Subscribers retain the local access list. Managed devices use the published list. Sync preserves the local name, port, version and password. Existing configurations without a role retain their original matching and template behavior.
+
+Sync runs every minute. Use Sync now or Refresh status as needed. Switch to Local and save to stop synchronization. Configuration responses omit the URL. When `Mode.EndpointConfigured` is the string `"true"`, leaving the URL blank keeps the stored address. Browser exports omit the URL.
 
 ### Probe templates for private devices
 
-A dual-stack server can publish tasks to home routers that use `127.0.0.1` locally. Keep the server’s public addresses and leave loopback out of its node list. Upgrade the publisher and subscribers first.
-
-1. On the publisher, use Local mode. Under Settings → Probe templates, add a template such as **Home**, select IPv4 and IPv6 targets, then enter the password and save. Templates define Ping targets only. Map, access and probe settings are shared.
-2. On the router, choose Cloud, enter the configuration URL and local configuration password, then test the connection. If the IP does not match, select **Home** from the template list. Re-enter the password to test again and once more to save. Wait for the next minute or sync manually.
-3. Other devices can share a template or choose different ones. Use automatic IP matching for registered nodes. Templates do not appear as remote nodes or enable reverse probing of private devices.
-
-Subscribers select templates by name. Switch subscribers before renaming or deleting a template. A failed sync keeps the last applied tasks. Subscribers still need authorized access to the configuration URL.
+To share a target list, create a template under Settings → Probe templates on the publisher and select IPv4 or IPv6 targets. Subscribers can enter the template name directly or use Test connection to discover names. Entering a name turns off the local Ping override by default to follow template updates. Switch subscribers before renaming or deleting their template.
 
 ### Keep local settings in Cloud mode
 
-After the first sync, choose the settings to keep under Settings → Cloud → Keep local. Edit the node table, enter your password and save. All three options default to off. Turn an option off and save to restore the cloud setting on the next successful sync.
+Select options under Advanced options → Keep local, edit the node table, enter your password and save. Turn an option off and save to restore the cloud setting on the next successful sync.
 
 - **Node order** preserves the order set by dragging, moving or sorting nodes. New nodes follow ranked nodes.
 - **Ping targets** lets you edit Ping targets on the local row. Clearing all targets stops local probes. Removed addresses drop out automatically. Select new addresses manually.
@@ -177,7 +178,7 @@ After the first sync, choose the settings to keep under Settings → Cloud → K
 
 Choose **Edit** on the local row to rename this device. Both addresses are read-only in Cloud mode to preserve node matching.
 
-Reverse monitoring skips loopback addresses (127.0.0.0/8 and ::1). Dual-stack, LAN and VPN addresses remain available. On a loopback-only device the page selects the first probe in the list with reverse monitoring data. You can choose another probe at any time. Use forward monitoring for local results.
+Reverse monitoring skips loopback addresses (127.0.0.0/8 and ::1). Dual-stack, LAN and VPN addresses remain available. On a loopback-only device the page tries the last working probe in this tab before checking the list in order. The first chart with samples appears while the others continue loading. You can choose another probe at any time. Use forward monitoring for local results.
 
 ## Build from Source
 

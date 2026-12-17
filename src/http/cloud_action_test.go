@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"smartping/src/g"
 	"strings"
 	"sync/atomic"
@@ -170,5 +171,105 @@ func TestTemplateSubscriber(t *testing.T) {
 	removed.Store(true)
 	if code, _ := call("sync", ""); code != "cloud_template" || len(g.ConfigSnapshot().Network[local.Addr].Ping) != 2 {
 		t.Fatal("lost saved tasks", code)
+	}
+}
+
+func TestOneStepCloudRoles(t *testing.T) {
+	old, root, client, attempts := g.ConfigSnapshot(), g.Root, g.HttpClient, configPasswordAttempts
+	defer func() { g.SetConfig(old); g.Root, g.HttpClient, configPasswordAttempts = root, client, attempts }()
+	configPasswordAttempts = newPasswordAttemptTracker()
+	g.Root = t.TempDir()
+	if err := os.Mkdir(filepath.Join(g.Root, "conf"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	const publisher, peer, alias, target = "192.0.2.1", "192.0.2.2", "2001:db8::2", "192.0.2.3"
+	remote := validTestConfig()
+	remote.Addr = publisher
+	delete(remote.Network, "127.0.0.1")
+	remote.Network[publisher] = g.NetworkMember{Name: "Publisher", Addr: publisher, Ping: []string{target}}
+	remote.Network[peer] = g.NetworkMember{Name: "Peer", Addr: peer, Smartping: true, AlternateAddr: alias}
+	remote.Network[target] = g.NetworkMember{Name: "External", Addr: target}
+	remote.ProbeTemplates = []g.ProbeTemplate{{Name: "Only", Ping: []string{target}}}
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.URL.Path == "/fail" {
+			http.Error(w, "private", 500)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(remote)
+	}))
+	defer server.Close()
+	g.HttpClient = server.Client()
+	local := validTestConfig()
+	local.Password = "control-password"
+	g.SetConfig(local)
+	handler := newAppHandler()
+	save := func(c g.Config) map[string]string {
+		t.Helper()
+		data, err := json.Marshal(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		form := url.Values{"config": {string(data)}, "password": {local.Password}}
+		req := httptest.NewRequest("POST", "/api/saveconfig.json", strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		result := map[string]string{}
+		if err = json.Unmarshal(rec.Body.Bytes(), &result); err != nil {
+			t.Fatal(rec.Body.String())
+		}
+		return result
+	}
+	draft := local
+	draft.Mode = map[string]string{"Type": "cloud", "Role": "managed", "Endpoint": server.URL}
+	if got := save(draft); got["info"] != "cloud_identity" || g.ConfigSnapshot().Mode["Type"] != "local" {
+		t.Fatalf("unexpected fallback %v", got)
+	}
+	draft.Mode["Role"] = "subscriber"
+	if got := save(draft); got["status"] != "true" || calls.Load() != 2 {
+		t.Fatalf("first subscription %v", got)
+	}
+	synced := g.ConfigSnapshot()
+	if synced.Mode["Status"] != "true" || synced.Mode["KeepLocalOrder"] != "true" || synced.Mode["KeepLocalTopology"] != "true" || synced.Mode["KeepLocalPing"] != "true" || len(synced.Network) != 4 || !slices.Equal(synced.Network[local.Addr].Ping, []string{publisher, peer, alias}) {
+		t.Fatalf("wrong defaults %+v", synced.Network)
+	}
+	self := synced.Network[local.Addr]
+	self.Ping = []string{target}
+	synced.Network[local.Addr] = self
+	if got := save(synced); got["status"] != "true" || calls.Load() != 2 {
+		t.Fatalf("offline edit %v", got)
+	}
+	if _, err := g.SaveCloudConfig(server.URL); err != nil || !slices.Equal(g.ConfigSnapshot().Network[local.Addr].Ping, []string{target}) {
+		t.Fatal("local selection lost", err)
+	}
+	file := filepath.Join(g.Root, "conf", "config.json")
+	before, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft.Mode["Endpoint"] = server.URL + "/fail"
+	if got := save(draft); got["info"] != "cloud_http" {
+		t.Fatal(got)
+	}
+	after, err := os.ReadFile(file)
+	if err != nil || string(before) != string(after) || g.ConfigSnapshot().Mode["Endpoint"] != server.URL {
+		t.Fatal("failed connection changed saved settings")
+	}
+	draft.Mode["Endpoint"] = server.URL
+	draft.Mode["Template"] = "Only"
+	if got := save(draft); got["status"] != "true" || !slices.Equal(g.ConfigSnapshot().Network[local.Addr].Ping, []string{target}) {
+		t.Fatal(got)
+	}
+	delete(draft.Mode, "Template")
+	draft.Addr = alias
+	draft.Network = map[string]g.NetworkMember{alias: {Name: "Alias", Addr: alias}}
+	if got := save(draft); got["info"] != "cloud_conflict" {
+		t.Fatal(got)
+	}
+	draft.Mode["Role"] = "managed"
+	if got := save(draft); got["status"] != "true" || g.ConfigSnapshot().Addr != peer {
+		t.Fatal(got)
 	}
 }

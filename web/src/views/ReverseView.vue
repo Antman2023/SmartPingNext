@@ -355,6 +355,25 @@ function hasSamples({ chartData }: ReverseTarget) {
 }
 
 const searching = ref(false)
+let rememberedProbe = ''
+
+function preferenceKey(local: string, protocol: string) {
+  return `smartping.reverse.${local}.${protocol || 'all'}`
+}
+
+function candidatesFor(local: string, protocol: string) {
+  const candidates = [...visibleAgents.value]
+  try {
+    const preferred = sessionStorage.getItem(preferenceKey(local, protocol))
+    const index = candidates.findIndex(agent => agent.addr === preferred)
+    if (index > 0) candidates.unshift(...candidates.splice(index, 1))
+  } catch {
+    // Storage may be disabled. Keep the configured order.
+  }
+  return candidates
+}
+
+let entryAddress = ''
 
 const loadConfig = async (agent?: MonitorAgent, next = family.value) => {
   if (isUnmounted) return
@@ -396,6 +415,8 @@ const loadConfig = async (agent?: MonitorAgent, next = family.value) => {
     config.value = cfg
     lastUpdatedAt.value = null
     acceptConfig(cfg, agent)
+    if (!proxyUrl) entryAddress = cfg.Addr
+    rememberedProbe = ''
 
     reverseTargets.value = targetsFor(cfg, next)
 
@@ -403,10 +424,10 @@ const loadConfig = async (agent?: MonitorAgent, next = family.value) => {
     // while checking each remote's own configuration in sidebar order.
     if (!agent && !selectedFor(next) && visibleAgents.value.length) {
       searching.value = true
-      for (const candidate of visibleAgents.value) {
+      for (const candidate of candidatesFor(cfg.Addr, next)) {
         candidate.loading = true
         try {
-          const remote = await fetchProxyConfig(proxyFor(candidate, next), controller.signal)
+          const remote = await fetchProxyConfig(proxyFor(candidate, next), controller.signal, 5000)
           if (controller.signal.aborted || isUnmounted || requestId !== configRequestId) return
           if (splitIdentity(remote, candidate, next)) continue
           const targets = targetsFor(remote, next)
@@ -492,6 +513,22 @@ const loadChartData = async (target: ReverseTarget, requestId: number, signal: A
       return
     }
     target.chartData = data
+    if (hasSamples(target) && currentAgent.value !== entryAddress) {
+      // Reveal the winning probe immediately. The existing chart workers
+      // continue in the background and are cancelled on manual selection.
+      if (searching.value) {
+        searching.value = false
+        configLoading.value = false
+      }
+      if (rememberedProbe !== currentAgent.value) {
+        rememberedProbe = currentAgent.value
+        try {
+          sessionStorage.setItem(preferenceKey(entryAddress, family.value), currentAgent.value)
+        } catch {
+          // The preference is optional.
+        }
+      }
+    }
     target.error = false
     lastUpdatedAt.value = new Date()
   } catch (error) {

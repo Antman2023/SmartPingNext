@@ -165,7 +165,12 @@ for (const name of ['DashboardView', 'ReverseView']) {
       }
     }
     const exports: { default?: { setup: (props: object, context: object) => MonitorSetup } } = {}
+    const storage = new Map<string, string>()
     runInNewContext(compiled, {
+      sessionStorage: {
+        getItem: (key: string) => storage.get(key),
+        setItem: (key: string, value: string) => storage.set(key, value)
+      },
       exports,
       testEnv,
       AbortController,
@@ -451,9 +456,42 @@ for (const name of ['DashboardView', 'ReverseView']) {
       assert.equal(view.currentAgent.value, peers[4])
       assert.equal(targets.value[0]?.targetIp, peers[4])
       assert.equal(view.visibleAgents.value.length, peers.length)
+      await view.loadConfig()
+      assert.equal(fetchConfig.mock.callCount(), 8)
+      assert.equal(fetchConfig.mock.calls.at(-1)?.arguments[0], 'http://10.0.0.5:8899')
       await view.switchAgent(view.visibleAgents.value[1]!)
       assert.equal(view.currentAgent.value, peers[1])
       assert.equal(targets.value.length, 0)
+    })
+
+    test('Reverse monitoring reveals the first useful chart while a slower chart is pending', async t => {
+      const { view, targets, fetchConfig, getPing } = createView(t)
+      const local = '127.0.0.1'
+      const peer = '10.0.0.1'
+      const node = (Addr: string) => ({ Name: Addr, Addr, Ping: [peer], Smartping: true })
+      const entry = { Addr: local, Port: 8899, Base: { Refresh: 1 },
+        Network: { [local]: node(local), [peer]: node(peer) } }
+      fetchConfig.mock.mockImplementation(async url => typeof url !== 'string' ? entry : {
+        ...entry, Addr: peer, Network: { [peer]: node(peer), '10.0.0.2': node('10.0.0.2'), '10.0.0.3': node('10.0.0.3') }
+      })
+      let release!: () => void
+      const gate = new Promise<void>(resolve => { release = resolve })
+      getPing.mock.mockImplementation(async url => {
+        if (String(url).includes('10.0.0.2')) await gate
+        return sample
+      })
+      const pending = view.loadConfig()
+      await setImmediate()
+      try {
+        assert.equal(view.configLoading.value, false)
+        assert.equal(view.isRefreshing.value, true)
+        assert.equal(view.loadedTargets.value, 1)
+        assert.equal(targets.value[0]?.loading, true)
+      } finally {
+        release()
+        await pending
+      }
+      assert.equal(view.loadedTargets.value, 2)
     })
 
     test('Manual selection supersedes pending automatic probe selection', async t => {

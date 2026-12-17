@@ -64,43 +64,12 @@ func cloneTemplates(ctx context.Context, src []ProbeTemplate) ([]ProbeTemplate, 
 // Resolve only a locally selected template. Never let the publisher choose
 // a subscriber's identity or mutate the original downloaded network.
 func resolveCloud(current, downloaded Config, endpoint string) (Config, error) {
-	c := cloudCandidate(current, downloaded, endpoint)
-	name := current.Mode["Template"]
-	delete(c.Mode, "Template")
-	_, matched := c.Network[c.Addr]
-	if name != "" {
-		if matched {
-			return Config{}, errCloudConflict
-		}
-		var selected *ProbeTemplate
-		for i := range downloaded.ProbeTemplates {
-			if downloaded.ProbeTemplates[i].Name == name {
-				selected = &downloaded.ProbeTemplates[i]
-				break
-			}
-		}
-		if selected == nil {
-			return Config{}, errCloudTemplate
-		}
-		if len(c.Network) == 0 {
-			return Config{}, ErrCloudInvalid
-		}
-		c.Mode["Template"] = name
-		c.Network = maps.Clone(c.Network)
-		c.Network[c.Addr] = NetworkMember{Name: c.Name, Addr: c.Addr, Ping: cloneStringSlice(selected.Ping)}
-	} else if !matched && len(c.Network) > 0 {
-		return Config{}, errCloudIdentity
-	}
-	if err := ValidateConfig(c); err != nil {
-		return Config{}, fmt.Errorf("%w: %w", ErrCloudInvalid, err)
-	}
-	applyLocalPreferences(&c, current)
-	return c, nil
+	return resolveCloudWithDefaults(current, downloaded, endpoint, false)
 }
 
 // Only the subscriber can opt in. Validate the publisher's data before
 // applying overrides, even when a local selection will replace it.
-func applyLocalPreferences(c *Config, current Config) {
+func applyLocalPreferences(c *Config, current Config, seedPing bool) {
 	for _, key := range []string{"KeepLocalPing", "KeepLocalOrder", "KeepLocalTopology"} {
 		delete(c.Mode, key)
 		if current.Mode[key] == "true" {
@@ -141,7 +110,7 @@ func applyLocalPreferences(c *Config, current Config) {
 	if !existed || !exists {
 		return
 	}
-	if keepPing {
+	if keepPing && !seedPing {
 		self.Ping = []string{}
 		for _, target := range previous.Ping {
 			if addr, ok := addresses[normalizeIP(target)]; ok {
@@ -166,7 +135,7 @@ func applyLocalPreferences(c *Config, current Config) {
 	c.Network[c.Addr] = self
 }
 
-func CheckCloudTemplate(ctx context.Context, endpoint string, choice *string) ([]string, error) {
+func CheckCloudTemplate(ctx context.Context, endpoint string, choice *string, role string) ([]string, error) {
 	if err := validateMode(map[string]string{"Type": "cloud", "Endpoint": endpoint}); err != nil {
 		return nil, ErrCloudInvalid
 	}
@@ -178,10 +147,13 @@ func CheckCloudTemplate(ctx context.Context, endpoint string, choice *string) ([
 	if err != nil {
 		return nil, err
 	}
+	if current.Mode == nil {
+		current.Mode = map[string]string{}
+	}
+	if role != "" || choice != nil {
+		current.Mode["Role"] = role
+	}
 	if choice != nil {
-		if current.Mode == nil {
-			current.Mode = map[string]string{}
-		}
 		current.Mode["Template"] = *choice
 	}
 	names := []string{}
