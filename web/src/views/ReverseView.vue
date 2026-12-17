@@ -45,7 +45,7 @@
 
           <div v-else-if="!reverseTargets.length" class="empty-state">
             <el-icon class="reverse-view__empty-icon"><InfoFilled /></el-icon>
-            <span>{{ $t('common.noMonitorTargets') }}</span>
+            <span>{{ $t('common.noReverseTargets') }}</span>
           </div>
 
           <template v-else>
@@ -249,7 +249,7 @@ interface ReverseTarget {
 const { t } = useI18n()
 const config = ref<Config | null>(null)
 const { agents, currentAgent, proxyFor, acceptConfig, family, visibleAgents,
-  activeAddress, selectedFor, splitIdentity, ipFamily, addressFor } = useMonitorAgents()
+  activeAddress, selectedFor, splitIdentity, ipFamily, addressFor } = useMonitorAgents(true)
 const reverseTargets = ref<ReverseTarget[]>([])
 const {
   setGrid, compact, targetQuery, targetMatchCount, currentPage, visibleTargets, pageSize, effectiveSize
@@ -370,12 +370,13 @@ const loadConfig = async (agent?: MonitorAgent, next = family.value) => {
       if (addr === cfg.Addr) continue
       for (const targetIp of destinations) {
         const protocol = ipFamily(targetIp)
-        if ((next && next !== protocol) || !network.Ping.includes(targetIp)) continue
-        const source = addressFor(addr, network.AlternateAddr, protocol)
-        if (next && (!source || !addressFor(targetIp, undefined, next))) continue
+        if (!addressFor(targetIp, undefined, next) || !network.Ping.includes(targetIp)) continue
+        const source = addressFor(addr, network.AlternateAddr, protocol) ||
+          (!next && addressFor(addr, network.AlternateAddr, ''))
+        if (!source) continue
         reverseTargets.value.push({
           fromName: alternate ? network.Name + ' · IP' + protocol : network.Name,
-          fromAddr: source || addr,
+          fromAddr: source,
           fromPort: cfg.Port,
           chartData: null,
           loading: false,

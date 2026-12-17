@@ -167,6 +167,15 @@ A dual-stack server can publish tasks to home routers that use `127.0.0.1` local
 
 Subscribers select templates by name. Switch subscribers before renaming or deleting a template. A failed sync keeps the last applied tasks. Subscribers still need authorized access to the configuration URL.
 
+### Keep local settings in Cloud mode
+
+A template can select addresses from multiple nodes. After the first sync, enable either option under Settings → Cloud, edit the node table, enter your password and save. Both options default to off. Turn an option off and save to restore the cloud setting on the next successful sync.
+
+- **Keep local Ping targets** lets you edit Ping targets on the local row. Clearing all targets stops local probes. Removed addresses drop out automatically. Select new addresses manually. Other nodes still use their published targets.
+- **Keep local node order** preserves the order set by dragging, moving or sorting nodes. New nodes follow ranked nodes.
+
+Reverse monitoring skips loopback addresses (127.0.0.0/8 and ::1). A dual-stack node can still use its other address. LAN and VPN addresses remain available. Use forward monitoring to see local results on a loopback-only device.
+
 ## Build from Source
 
 Requires Go 1.24+ and Node.js 20.x (20.19 or later), 22.x (22.13 or later), or version 24 and above.
