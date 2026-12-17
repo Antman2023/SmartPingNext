@@ -268,6 +268,24 @@ func TestOneStepCloudRoles(t *testing.T) {
 	if got := save(draft); got["info"] != "cloud_conflict" {
 		t.Fatal(got)
 	}
+	transition := g.ConfigSnapshot()
+	transition.Mode = map[string]string{"Type": "cloud", "Role": "managed", "EndpointConfigured": "true", "KeepLocalPing": "true"}
+	transition.Addr = target
+	if got := save(transition); got["info"] != "cloud_identity" || g.ConfigSnapshot().Addr != local.Addr {
+		t.Fatal("non-probe selected", got)
+	}
+	transition.Addr = peer
+	previous := transition.Network[local.Addr]
+	previous.Ping = []string{target, peer, alias}
+	transition.Network[local.Addr] = previous
+	count := calls.Load()
+	if got := save(transition); got["status"] != "true" || calls.Load() != count+1 {
+		t.Fatal(got)
+	}
+	migrated := g.ConfigSnapshot()
+	if _, exists := migrated.Network[local.Addr]; exists || migrated.Addr != peer || migrated.Network[peer].AlternateAddr != alias || !slices.Equal(migrated.Network[peer].Ping, []string{target}) || migrated.Mode["Role"] != "managed" {
+		t.Fatalf("bad migration %+v", migrated.Network)
+	}
 	draft.Mode["Role"] = "managed"
 	if got := save(draft); got["status"] != "true" || g.ConfigSnapshot().Addr != peer {
 		t.Fatal(got)

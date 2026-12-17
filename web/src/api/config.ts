@@ -52,10 +52,10 @@ export const fetchProxyConfig = async (url: string, signal?: AbortSignal, timeou
 }
 
 export async function cloudAction(action: 'test' | 'sync', password: string, endpoint: string,
-  signal: AbortSignal, template = '', onTemplates?: (names: string[]) => void, role = '') {
+  signal: AbortSignal, template = '', onTemplates?: (names: string[]) => void, role = '', managedNode = '') {
   const options: ApiRequestConfig = { signal, timeout: 30000, validateBusinessStatus: false }
   const result = await request.post<unknown, { status: string; error?: string; templates?: unknown }>(
-    '/cloud.json', new URLSearchParams({ action, password, endpoint, template, role }),
+    '/cloud.json', new URLSearchParams({ action, password, endpoint, template, role, managedNode }),
     options
   )
   if (action === 'test') {

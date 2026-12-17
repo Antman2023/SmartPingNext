@@ -267,6 +267,8 @@ export default {
     autoIdentity: '按本机 IP 自动匹配',
     managed: '托管模式',
     subscriber: '订阅模式',
+    managedNode: '本机节点',
+    managedNodeHint: '请选择主控已登记的本机探针，保存时将重新校验并使用其主备地址。列表未更新时请先在订阅模式同步。',
     managedHint: '适用于已登记的互测节点。本机 IP 必须匹配云端主地址或备用地址。',
     subscriberHint: '适用于未登记的设备。首次接入默认探测主控和其他非回环探针，之后可自选目标。',
     advancedCloud: '高级选项',

@@ -37,7 +37,16 @@ func ApplyCloudSettings(ctx context.Context, draft Config) error {
 			}
 		}
 	}
-	candidate, err := resolveCloudWithDefaults(draft, downloaded, draft.Mode["Endpoint"], true)
+	selected := ""
+	if draft.Mode["Role"] == "managed" && draft.Addr != before.Addr && isSubscriber(before) {
+		selected = draft.Addr
+		// Local overrides belong to the subscriber, not the selected remote row.
+		draft.Addr = before.Addr
+		if _, ok := draft.Network[before.Addr]; !ok {
+			draft.Network = before.Network
+		}
+	}
+	candidate, err := resolveCloudForNode(draft, downloaded, draft.Mode["Endpoint"], true, selected)
 	if err != nil {
 		return err
 	}
@@ -100,7 +109,25 @@ func subscriptionPool(c *Config, publisher string) ([]string, error) {
 }
 
 func resolveCloudWithDefaults(current, downloaded Config, endpoint string, initial bool) (Config, error) {
-	c := cloudCandidate(current, downloaded, endpoint)
+	return resolveCloudForNode(current, downloaded, endpoint, initial, "")
+}
+
+func isSubscriber(c Config) bool {
+	return c.Mode["Type"] == "cloud" && (c.Mode["Role"] == "subscriber" || c.Mode["Template"] != "")
+}
+
+func resolveCloudForNode(current, downloaded Config, endpoint string, initial bool, selected string) (Config, error) {
+	identity := current
+	if selected != "" {
+		if current.Mode["Role"] != "managed" || !validNodeIP(selected) || net.ParseIP(selected).IsLoopback() {
+			return Config{}, errCloudIdentity
+		}
+		identity.Addr = selected
+	}
+	c := cloudCandidate(identity, downloaded, endpoint)
+	if selected != "" && (!c.Network[c.Addr].Smartping || net.ParseIP(c.Addr).IsLoopback()) {
+		return Config{}, errCloudIdentity
+	}
 	role := current.Mode["Role"]
 	name := current.Mode["Template"]
 	delete(c.Mode, "Role")
@@ -151,5 +178,10 @@ func resolveCloudWithDefaults(current, downloaded Config, endpoint string, initi
 		return Config{}, fmt.Errorf("%w: %w", ErrCloudInvalid, err)
 	}
 	applyLocalPreferences(&c, current, initial && role == "subscriber")
+	if selected != "" && c.Mode["KeepLocalPing"] == "true" {
+		self := c.Network[c.Addr]
+		self.Ping = slices.DeleteFunc(slices.Clone(self.Ping), func(ip string) bool { return ip == self.Addr || ip == self.AlternateAddr })
+		c.Network[c.Addr] = self
+	}
 	return c, nil
 }

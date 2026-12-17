@@ -20,6 +20,8 @@ const compiled = ts.transpileModule(compileScript(descriptor, { id: 'config-test
 }).outputText
 
 interface ConfigSetup {
+  managedNode: vue.Ref<string>
+  managedCandidates: vue.ComputedRef<NetworkMember[]>
   chooseMode: (mode: string) => void
   chooseRole: (role: string) => void
   chooseTemplate: (name: string) => void
@@ -2186,6 +2188,30 @@ test('node order survives a save without changing configured probes', async (t) 
   assert.deepEqual([...saved.Network['127.0.0.1']!.Ping], ['192.0.2.10', '192.0.2.2'])
   view.sortNodes('reset')
   assert.ok(view.networkList.value.every((row) => row._original.Order === undefined))
+})
+
+test('a subscriber submits one existing dual-stack probe as its managed identity', async t => {
+  const { view, saveConfig, loadConfig } = createView(t)
+  const cfg = (await loadConfig())!
+  cfg.Mode = { Type: 'cloud', Role: 'subscriber', EndpointConfigured: 'true' }
+  const peer = '192.0.2.8'
+  const local = cfg.Network[cfg.Addr]!
+  cfg.Network[peer] = { ...local, Addr: peer, AlternateAddr: '2001:db8::8' }
+  cfg.Network['192.0.2.9'] = { ...local, Addr: '192.0.2.9', Smartping: false }
+  loadConfig.mock.mockImplementation(async () => cfg)
+  await view.loadConfig()
+  view.chooseRole('managed')
+  assert.deepEqual(Array.from(view.managedCandidates.value, node => node.Addr), [peer])
+  view.managedNode.value = peer
+  view.password.value = 'test'
+  saveConfig.mock.mockImplementationOnce(async () => { throw new Error('cloud_identity') })
+  await view.handleSave()
+  assert.equal(saveConfig.mock.callCount(), 1)
+  assert.equal(saveConfig.mock.calls[0]!.arguments[0].Addr, peer)
+  assert.equal(view.formConfig.Addr, cfg.Addr)
+  assert.equal(view.managedNode.value, peer)
+  view.chooseRole('subscriber')
+  assert.equal(view.managedNode.value, '')
 })
 
 test('cloud roles set independent defaults and save without a connection test', async t => {

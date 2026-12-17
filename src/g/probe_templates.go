@@ -135,7 +135,7 @@ func applyLocalPreferences(c *Config, current Config, seedPing bool) {
 	c.Network[c.Addr] = self
 }
 
-func CheckCloudTemplate(ctx context.Context, endpoint string, choice *string, role string) ([]string, error) {
+func CheckCloudTemplate(ctx context.Context, endpoint string, choice *string, role, selected string) ([]string, error) {
 	if err := validateMode(map[string]string{"Type": "cloud", "Endpoint": endpoint}); err != nil {
 		return nil, ErrCloudInvalid
 	}
@@ -164,6 +164,6 @@ func CheckCloudTemplate(ctx context.Context, endpoint string, choice *string, ro
 			}
 		}
 	}
-	_, err = resolveCloud(current, downloaded, endpoint)
+	_, err = resolveCloudForNode(current, downloaded, endpoint, false, selected)
 	return names, err
 }
