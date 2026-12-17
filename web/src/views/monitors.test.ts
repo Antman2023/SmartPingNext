@@ -46,6 +46,7 @@ interface Target {
   fromPort: number
 }
 interface MonitorSetup {
+  visibleAgents: vue.ComputedRef<MonitorAgent[]>
   currentAgent: vue.Ref<string>
   agents: vue.Ref<MonitorAgent[]>
   switchAgent: (agent: MonitorAgent) => Promise<void>
@@ -214,9 +215,9 @@ for (const name of ['DashboardView', 'ReverseView']) {
     t.after(() => { releaseConfig(); releasePing() })
     fetchConfig.mock.mockImplementation(async () => {
       await configGate
-      return { Addr: '127.0.0.2', Port: 9000, Base: { Refresh: 1 }, Network: {
-        '127.0.0.2': { Name: 'local', Addr: '127.0.0.2', Smartping: true, Ping: ['192.0.2.2'] },
-        '192.0.2.2': { Name: 'remote', Addr: '192.0.2.2', Smartping: true, Ping: ['127.0.0.2'] }
+      return { Addr: '10.0.0.2', Port: 9000, Base: { Refresh: 1 }, Network: {
+        '10.0.0.2': { Name: 'local', Addr: '10.0.0.2', Smartping: true, Ping: ['192.0.2.2'] },
+        '192.0.2.2': { Name: 'remote', Addr: '192.0.2.2', Smartping: true, Ping: ['10.0.0.2'] }
       } }
     })
     getPing.mock.mockImplementationOnce(async () => { await pingGate; return sample })
@@ -423,6 +424,30 @@ for (const name of ['DashboardView', 'ReverseView']) {
     assert.deepEqual(rows()[0], ['Updated', false])
   })
 
+  if (name === 'ReverseView') {
+    test('Reverse monitoring skips loopback sources and destinations but keeps LAN and dual-stack peers', async t => {
+      const { view, targets, getPing, fetchConfig } = createView(t)
+      const local = '127.9.8.7'
+      const alias = 'fd00::1'
+      const loop = '0:0:0:0:0:0:0:1'
+      const lan = '10.0.0.2'
+      const node = (Addr: string, AlternateAddr?: string) =>
+        ({ Name: Addr, Addr, AlternateAddr, Smartping: true, Ping: [local, alias] })
+      fetchConfig.mock.mockImplementation(async () => ({
+        Addr: local, Port: 8899, Base: { Refresh: 1 }, Network: {
+          [local]: node(local, alias), [loop]: node(loop), [lan]: node(lan), '127.0.0.2': node('127.0.0.2')
+        }
+      }))
+      await view.loadConfig()
+      assert.deepEqual(Array.from(view.visibleAgents.value, a => a.addr), [local, lan])
+      assert.equal(targets.value.length, 1)
+      assert.deepEqual(Array.from(getPing.mock.calls[0]!.arguments).slice(0, 2), ['http://10.0.0.2:8899', alias])
+      await view.loadConfig(undefined, 'v4')
+      assert.equal(targets.value.length, 0)
+      assert.deepEqual(Array.from(view.visibleAgents.value, a => a.addr), [lan])
+    })
+  }
+
   test(`${name}: remote loopback addresses never replace the entry server's probe list`, async (t) => {
     const { view, targets, getPing, fetchConfig } = createView(t)
     const local = '127.0.0.1'
@@ -442,16 +467,21 @@ for (const name of ['DashboardView', 'ReverseView']) {
     assert.equal(fetchConfig.mock.calls.at(-1)?.arguments[0], 'http://[2001:db8::2]:8899')
     assert.equal(view.currentAgent.value, remote)
     assert.equal(view.agents.value[1], ipv6)
-    assert.equal(targets.value.length, 1)
-    const expected = name === 'DashboardView'
-      ? ['http://[2001:db8::2]:8899', other]
-      : ['http://192.0.2.3:8899', local]
-    await view.refreshMonitor()
-    assert.equal(getPing.mock.callCount(), 2)
-    assert.deepEqual(Array.from(getPing.mock.calls.at(-1)!.arguments).slice(0, 2), expected)
-    await view.showDetail(targets.value[0]!)
-    assert.equal(getPing.mock.callCount(), 3)
-    assert.deepEqual(Array.from(getPing.mock.calls.at(-1)!.arguments).slice(0, 2), expected)
+    if (name === 'ReverseView') {
+      assert.deepEqual(Array.from(view.visibleAgents.value, a => a.addr), [remote, other])
+      assert.equal(targets.value.length, 0)
+      await view.refreshMonitor()
+      assert.equal(getPing.mock.callCount(), 0)
+    } else {
+      assert.equal(targets.value.length, 1)
+      const expected = ['http://[2001:db8::2]:8899', other]
+      await view.refreshMonitor()
+      assert.equal(getPing.mock.callCount(), 2)
+      assert.deepEqual(Array.from(getPing.mock.calls.at(-1)!.arguments).slice(0, 2), expected)
+      await view.showDetail(targets.value[0]!)
+      assert.equal(getPing.mock.callCount(), 3)
+      assert.deepEqual(Array.from(getPing.mock.calls.at(-1)!.arguments).slice(0, 2), expected)
+    }
     fetchConfig.mock.mockImplementationOnce(async () => { throw new Error('offline') })
     await view.switchAgent(ipv4!)
     assert.equal(view.currentAgent.value, remote)
@@ -523,9 +553,9 @@ for (const name of ['DashboardView', 'ReverseView']) {
       const oldSignal = getPing.mock.calls.at(-1)!.arguments.at(-1) as AbortSignal
       fetchConfig.mock.mockImplementation(async () => {
         await configGate
-        return { Addr: '127.0.0.2', Port: 9000, Base: { Refresh: 1 }, Network: {
-          '127.0.0.2': { Name: 'new local', Addr: '127.0.0.2', Smartping: true, Ping: ['192.0.2.2'] },
-          '192.0.2.2': { Name: 'new remote', Addr: '192.0.2.2', Smartping: true, Ping: ['127.0.0.2'] }
+        return { Addr: '10.0.0.2', Port: 9000, Base: { Refresh: 1 }, Network: {
+          '10.0.0.2': { Name: 'new local', Addr: '10.0.0.2', Smartping: true, Ping: ['192.0.2.2'] },
+          '192.0.2.2': { Name: 'new remote', Addr: '192.0.2.2', Smartping: true, Ping: ['10.0.0.2'] }
         } }
       })
       const reload = view.loadConfig()

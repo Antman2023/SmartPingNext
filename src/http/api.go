@@ -563,6 +563,8 @@ func configApiRoutes(mux *http.ServeMux) {
 func prepareWebMode(mode map[string]string) {
 	if mode["Type"] != "cloud" {
 		delete(mode, "Template")
+		delete(mode, "KeepLocalPing")
+		delete(mode, "KeepLocalOrder")
 	}
 	current, endpoint := g.CloudModeSnapshot()
 	if mode["EndpointConfigured"] == "true" && mode["Endpoint"] == "" {

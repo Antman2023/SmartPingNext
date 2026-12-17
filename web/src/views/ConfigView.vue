@@ -130,6 +130,14 @@
               <option v-for="name in templateOptions" :key="name" :value="name">{{ name }}</option>
             </select>
             <p class="surface-panel__description">{{ $t('config.templateChoice') }}</p>
+            <label>
+              <input v-model="formConfig.Mode.KeepLocalPing" type="checkbox" true-value="true" false-value="false" />
+              {{ $t('config.keepLocalPing') }}
+            </label>
+            <label>
+              <input v-model="formConfig.Mode.KeepLocalOrder" type="checkbox" true-value="true" false-value="false" />
+              {{ $t('config.keepLocalOrder') }}
+            </label>
             <p class="surface-panel__description">{{ $t('config.cloudHint') }}</p>
             <div v-if="!isDirty" role="status">
               {{ cloudStatus }}
@@ -316,7 +324,7 @@
         </section>
       </div>
 
-      <div class="config-view__main" :inert="cloudMode">
+      <div class="config-view__main">
         <section id="config-network-settings" class="surface-panel" tabindex="-1">
           <div class="surface-panel__header">
             <div>
@@ -325,10 +333,10 @@
                 {{ networkList.length }} {{ $t('common.node') }}
               </p>
             </div>
-            <el-button :disabled="!configReady" @click="showAddNode">{{ $t('config.addNode') }}</el-button>
+            <el-button v-if="!cloudMode" :disabled="!configReady" @click="showAddNode">{{ $t('config.addNode') }}</el-button>
           </div>
 
-          <div class="control-row node-sort">
+          <div v-if="canSort" class="control-row node-sort">
             <span>{{ $t('config.sortNodes') }}</span>
             <el-button size="small" @click="sortNodes('Name')">{{ $t('config.nodeName') }}</el-button>
             <el-button size="small" @click="sortNodes('Addr')">IP</el-button>
@@ -338,7 +346,8 @@
             <el-table :data="networkList" row-key="Addr" stripe style="width: 100%">
               <el-table-column :label="$t('config.order')" width="96">
                 <template #default="{ row, $index }">
-                  <div class="order-controls" @dragover.prevent @drop.prevent="moveNode(dragAddress, $index)">
+                  <span v-if="!canSort">{{ $index + 1 }}</span>
+                  <div v-else class="order-controls" @dragover.prevent @drop.prevent="moveNode(dragAddress, $index)">
                     <span
                       draggable="true" :title="$t('config.dragNode')"
                       @dragstart="dragAddress = row.Addr" @dragend="dragAddress = ''">⠿</span>
@@ -373,7 +382,7 @@
                 <template #default="{ row }">
                   <el-checkbox
                     v-model="row._original.Smartping"
-                    :disabled="row.isSelf"
+                    :disabled="cloudMode || row.isSelf"
                     :aria-label="$t('config.toggleSmartping', { name: displayName(row.Name) })"
                   />
                 </template>
@@ -381,17 +390,18 @@
               <el-table-column :label="$t('common.operation')" width="294">
                 <template #default="{ row }">
                   <div class="node-actions">
-                    <el-button size="small" @click="showEditNode(row as NetworkListItem)">{{
+                    <el-button v-if="!cloudMode" size="small" @click="showEditNode(row as NetworkListItem)">{{
                       $t('common.edit')
                     }}</el-button>
                     <el-button
                       size="small"
-                      :disabled="!row.isSelf && !row._original.Smartping"
+                      :disabled="cloudMode ? (!row.isSelf || formConfig.Mode.KeepLocalPing !== 'true') : (!row.isSelf && !row._original.Smartping)"
                       @click="editPingConfig(row as NetworkListItem)"
                     >
                       {{ $t('config.pingConfig') }}
                     </el-button>
                     <el-button
+                      v-if="!cloudMode"
                       size="small"
                       :disabled="!row.isSelf && !row._original.Smartping"
                       @click="editTopoConfig(row as NetworkListItem)"
@@ -404,7 +414,7 @@
               <el-table-column width="70" align="center" fixed="right">
                 <template #default="{ row }">
                   <el-button
-                    v-if="!row.isSelf"
+                    v-if="!cloudMode && !row.isSelf"
                     type="danger"
                     size="small"
                     :icon="Delete"
@@ -444,7 +454,7 @@
           </details>
         </section>
 
-        <section id="config-mapping-settings" class="surface-panel" tabindex="-1">
+        <section id="config-mapping-settings" :inert="cloudMode" class="surface-panel" tabindex="-1">
           <div class="surface-panel__header">
             <div>
               <h2 class="surface-panel__title">{{ $t('config.chinaMapNetwork') }}</h2>
@@ -812,6 +822,7 @@ const formConfig = createConfigDraft({
 })
 
 const cloudMode = computed(() => formConfig.Mode.Type === 'cloud')
+const canSort = computed(() => !cloudMode.value || formConfig.Mode.KeepLocalOrder === 'true')
 const discoveredTemplates = ref<string[]>([])
 const templateOptions = computed(() => Array.from(new Set([
   ...discoveredTemplates.value, ...(formConfig.Mode.Template ? [formConfig.Mode.Template] : [])
@@ -1361,7 +1372,11 @@ const handleSave = async () => {
     if (!isUnmounted) {
       if (submittedConfig.Mode.Endpoint || submittedConfig.Mode.Type === 'local') {
         const mode = submittedConfig.Mode
-        if (mode.Type === 'local') delete mode.Template
+        if (mode.Type === 'local') {
+          delete mode.Template
+          delete mode.KeepLocalPing
+          delete mode.KeepLocalOrder
+        }
         if (mode.Endpoint) {
           delete mode.Endpoint
           mode.EndpointConfigured = 'true'

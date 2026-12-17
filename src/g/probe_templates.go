@@ -94,7 +94,58 @@ func resolveCloud(current, downloaded Config, endpoint string) (Config, error) {
 	if err := ValidateConfig(c); err != nil {
 		return Config{}, fmt.Errorf("%w: %w", ErrCloudInvalid, err)
 	}
+	applyLocalPreferences(&c, current)
 	return c, nil
+}
+
+// Only the subscriber can opt in. Validate the publisher's data before
+// applying overrides, even when a local selection will replace it.
+func applyLocalPreferences(c *Config, current Config) {
+	for _, key := range []string{"KeepLocalPing", "KeepLocalOrder"} {
+		delete(c.Mode, key)
+		if current.Mode[key] == "true" {
+			c.Mode[key] = "true"
+		}
+	}
+	keepPing, keepOrder := c.Mode["KeepLocalPing"] == "true", c.Mode["KeepLocalOrder"] == "true"
+	if !keepPing && !keepOrder {
+		return
+	}
+
+	c.Network = maps.Clone(c.Network)
+	old := make(map[string]NetworkMember, len(current.Network))
+	for addr, node := range current.Network {
+		old[normalizeIP(addr)] = node
+		if node.AlternateAddr != "" {
+			old[normalizeIP(node.AlternateAddr)] = node
+		}
+	}
+	addresses := make(map[string]string, len(c.Network))
+	for addr, node := range c.Network {
+		addresses[normalizeIP(addr)] = addr
+		if node.AlternateAddr != "" {
+			addresses[normalizeIP(node.AlternateAddr)] = node.AlternateAddr
+		}
+		if keepOrder {
+			previous, found := old[normalizeIP(addr)]
+			if !found && node.AlternateAddr != "" {
+				previous = old[normalizeIP(node.AlternateAddr)]
+			}
+			node.Order = previous.Order // New nodes have no local rank.
+			c.Network[addr] = node
+		}
+	}
+	previous, existed := old[normalizeIP(current.Addr)]
+	self, exists := c.Network[c.Addr]
+	if keepPing && existed && exists {
+		self.Ping = []string{}
+		for _, target := range previous.Ping {
+			if addr, ok := addresses[normalizeIP(target)]; ok {
+				self.Ping = append(self.Ping, addr)
+			}
+		}
+		c.Network[c.Addr] = self
+	}
 }
 
 func CheckCloudTemplate(ctx context.Context, endpoint string, choice *string) ([]string, error) {
