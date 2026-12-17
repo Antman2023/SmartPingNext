@@ -1,3 +1,4 @@
+import { orderedAddresses, orderedNodes } from '../utils/configResponse.js'
 import { useMonitorAgents, type MonitorAgent } from '../composables/useMonitorAgents.js'
 import { nodeEndpoint } from '../utils/nodeEndpoint.js'
 import { preloadAsync } from '../utils/preloadAsync.js'
@@ -142,6 +143,7 @@ for (const name of ['DashboardView', 'ReverseView']) {
       '@/components/common/MonitorChartSlot.vue': {},
       '@/components/common/MonitorRefreshControl.vue': {},
       '@/components/common/MonitorTargetToolbar.vue': {},
+      '@/utils/configResponse': { orderedAddresses, orderedNodes },
       '@/composables/useMonitorAgents': { useMonitorAgents },
       '@/composables/useMonitorTargetList': { useMonitorTargetList },
       '@/components/charts/PingMiniChart.vue': {},
@@ -352,6 +354,29 @@ for (const name of ['DashboardView', 'ReverseView']) {
     assert.deepEqual([...dispatched].sort(), [...addresses].sort())
     assert.equal(view.loadedTargets.value, addresses.length)
     assert.equal(view.isRefreshing.value, false)
+  })
+
+  test(`${name}: paired addresses follow node order then IPv4 first without rewriting Ping`, async t => {
+    const { view, targets, fetchConfig } = createView(t)
+    const a = '192.0.2.1', b = '192.0.2.2', c = '192.0.2.3'
+    const a6 = '2001:db8::1', b6 = '2001:db8::2', c6 = '2001:db8::3'
+    const original = [b6, c6, b, c]
+    const entry = { Addr: a6, Port: 8899, Base: { Refresh: 1 }, Network: {
+      [a6]: { Name: 'Router', Addr: a6, AlternateAddr: a, Smartping: true, Ping: [...original] },
+      [b]: { Name: 'B', Addr: b, AlternateAddr: b6, Smartping: true, Order: 2, Ping: [a6, a] },
+      [c6]: { Name: 'C', Addr: c6, AlternateAddr: c, Smartping: true, Order: 1, Ping: [a6, a] }
+    } }
+    fetchConfig.mock.mockImplementation(async () => entry)
+    const addresses = () => Array.from(targets.value, row => name === 'DashboardView' ? row.addr : row.fromAddr)
+    await view.loadConfig()
+    assert.deepEqual(addresses(), [c, c6, b, b6])
+    assert.deepEqual(entry.Network[a6].Ping, original)
+    entry.Network[b].Order = entry.Network[c6].Order = 0
+    await view.loadConfig()
+    assert.deepEqual(addresses(), [b, b6, c, c6])
+    await view.loadConfig(undefined, 'v4')
+    assert.deepEqual(addresses(), [b, c])
+    assert.deepEqual(entry.Network[a6].Ping, original)
   })
 
   test(`${name}: IPv6 charts and details use the paired endpoint and exact target`, async (t) => {

@@ -221,6 +221,7 @@ import '@/plugins/elementPlusMonitorStyles'
 import MonitorChartSlot from '@/components/common/MonitorChartSlot.vue'
 import MonitorRefreshControl from '@/components/common/MonitorRefreshControl.vue'
 import MonitorTargetToolbar from '@/components/common/MonitorTargetToolbar.vue'
+import { orderedAddresses, orderedNodes } from '@/utils/configResponse'
 import { useMonitorAgents, type MonitorAgent } from '@/composables/useMonitorAgents'
 import { useMonitorTargetList } from '@/composables/useMonitorTargetList'
 import { isRequestCanceled } from '@/api'
@@ -326,8 +327,8 @@ const changeFamily = async (event: Event) => {
 function targetsFor(cfg: Config, next: string) {
   const targets: ReverseTarget[] = []
   const alternate = cfg.Network[cfg.Addr]?.AlternateAddr
-  const destinations = alternate ? [cfg.Addr, alternate] : [cfg.Addr]
-  for (const [addr, network] of Object.entries(cfg.Network)) {
+  const destinations = orderedAddresses(cfg.Addr, alternate)
+  for (const [addr, network] of orderedNodes(cfg.Network)) {
     if (addr === cfg.Addr) continue
     for (const targetIp of destinations) {
       const protocol = ipFamily(targetIp)

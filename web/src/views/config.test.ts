@@ -7,7 +7,7 @@ import ts from 'typescript'
 import * as vue from 'vue'
 import { compileScript, parse } from 'vue/compiler-sfc'
 import type { Config, NetworkMember } from '../types/index.js'
-import { orderedNodes } from '../utils/configResponse.js'
+import { orderedAddresses, orderedNodes } from '../utils/configResponse.js'
 import * as validation from '../utils/configValidation.js'
 import { createConfigDraft } from '../utils/configDraft.js'
 import { CanceledError } from 'axios'
@@ -146,7 +146,7 @@ function createView(t: test.TestContext) {
     '@/plugins/elementPlusConfigStyles': {},
     '@/api': { isRequestCanceled },
     '@/api/config': { cloudAction, verifyConfigPassword, getConfigUrl: () => '/api/config.json' },
-    '@/utils/configResponse': { orderedNodes },
+    '@/utils/configResponse': { orderedAddresses, orderedNodes },
     '@/utils/configValidation': validation,
     '@/utils/configDraft': { createConfigDraft },
     '@/utils/format': { displayName: (name: string) => name },
@@ -2049,6 +2049,22 @@ test('bulk ping selection applies to the open dialog and requires confirmation',
   view.savePingConfig()
   assert.equal(local._original.Ping.join(','), remote)
   assert.equal(view.isDirty.value, true)
+})
+
+test('Ping editor displays IPv4 before an IPv6 primary without selecting it', async t => {
+  const { view, loadConfig } = createView(t)
+  const cfg = (await loadConfig())!
+  const v6 = '2001:db8::8', v4 = '192.0.2.8'
+  cfg.Network[v6] = { Name: 'Pair', Addr: v6, AlternateAddr: v4, Smartping: true, Ping: [], Topology: [] }
+  cfg.Network[cfg.Addr]!.Ping = [v6]
+  loadConfig.mock.mockImplementation(async () => cfg)
+  await view.loadConfig()
+  const self = view.networkList.value.find(row => row.isSelf)!
+  view.editPingConfig(self)
+  assert.deepEqual(Array.from(view.visiblePingTargets.value, row => row.Addr), [cfg.Addr, v4, v6])
+  view.savePingConfig()
+  assert.equal(self._original.Ping.join(','), v6)
+  assert.equal(view.isDirty.value, false)
 })
 
 test('filtered Ping selection preserves hidden targets and appends new targets without reordering', async (t) => {

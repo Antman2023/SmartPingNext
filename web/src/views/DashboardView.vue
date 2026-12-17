@@ -220,6 +220,7 @@ import '@/plugins/elementPlusMonitorStyles'
 import MonitorChartSlot from '@/components/common/MonitorChartSlot.vue'
 import MonitorRefreshControl from '@/components/common/MonitorRefreshControl.vue'
 import MonitorTargetToolbar from '@/components/common/MonitorTargetToolbar.vue'
+import { orderedAddresses, orderedNodes } from '@/utils/configResponse'
 import { useMonitorAgents, type MonitorAgent } from '@/composables/useMonitorAgents'
 import { useMonitorTargetList } from '@/composables/useMonitorTargetList'
 import { isRequestCanceled } from '@/api'
@@ -370,17 +371,18 @@ const loadConfig = async (agent?: MonitorAgent, next = family.value) => {
     }
 
     // Sort only the displayed targets. Preserve the stored probe sequence.
-    const nodes = new Map(Object.entries(cfg.Network))
-    for (const node of Object.values(cfg.Network)) {
-      if (node.AlternateAddr) nodes.set(node.AlternateAddr, node)
+    const nodes = new Map<string, { rank: number; name: string }>()
+    for (const [primary, node] of orderedNodes(cfg.Network)) {
+      for (const ip of orderedAddresses(primary, node.AlternateAddr)) {
+        const label = node.Name || ip
+        nodes.set(ip, { rank: nodes.size, name: node.AlternateAddr ? label + ' · IP' + ipFamily(ip) : label })
+      }
     }
-    const rank = (addr: string) => nodes.get(addr)?.Order || Number.MAX_SAFE_INTEGER
+    const rank = (ip: string) => nodes.get(ip)?.rank ?? Number.MAX_SAFE_INTEGER
     pingTargets.value = selfNetwork.Ping.filter(ip => addressFor(ip, undefined, next))
       .sort((a, b) => rank(a) - rank(b)).map((addr) => {
-        const target = nodes.get(addr)
-        const label = target?.Name || addr
         return {
-          name: target?.AlternateAddr ? label + ' · IP' + ipFamily(addr) : label,
+          name: nodes.get(addr)?.name || addr,
           addr,
           chartData: null,
           loading: false,

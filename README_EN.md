@@ -88,7 +88,7 @@ The **Load Failed** count appears only when chart data fails to load or refresh.
 
 Switching probes keeps the list and addresses configured on the server you opened. The selected probe stays highlighted even if it reports its own address as `127.0.0.1`. For checks between hosts, use addresses reachable from the other probes. Loopback always refers to the host originating the check.
 
-In Settings, drag the handle beside a node number, use the number menu to move a node or sort by name or IP. Save with the configuration password. Nodes appear in ascending order of the optional positive integer `Network[address].Order`, followed by unranked nodes. Reset removes ranks. Display order leaves the `Ping` array and topology rules intact.
+In Settings, drag the handle beside a node number, use the number menu to move a node or sort by name or IP. Save with the configuration password. Nodes appear in ascending order of the optional positive integer `Network[address].Order`, followed by unranked nodes. Reset removes ranks. Display order leaves the `Ping` array and topology rules intact. Forward monitoring, reverse monitoring and Ping target selection group addresses by node, with IPv4 before IPv6 even when IPv6 is primary. Existing selections need no changes.
 
 ## Dual-stack nodes and custom networks
 
@@ -180,7 +180,7 @@ To share a target list, create a template under Settings → Probe templates on 
 
 Select options under Advanced options → Keep local, edit the node table, enter your password and save. Turn an option off and save to restore the cloud setting on the next successful sync.
 
-- **Node order** preserves the order set by dragging, moving or sorting nodes. New nodes follow ranked nodes.
+- **Node order** preserves the order set by dragging, moving or sorting nodes. The first subscription inherits the publisher’s order if no local order exists. Later syncs retain local adjustments. New nodes follow ranked nodes.
 - **Ping targets** lets you edit Ping targets on the local row. Clearing all targets stops local probes. Removed addresses drop out automatically. Select new addresses manually.
 - **Topology Config** keeps local targets and alert thresholds. Target names follow cloud updates. Rules are removed when their primary addresses disappear. Other nodes still use the published rules.
 

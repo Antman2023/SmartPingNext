@@ -1,5 +1,11 @@
 import type { Config } from '../types/index.js'
 
+// Display order is independent of the address used as the node identity.
+export function orderedAddresses(primary: string, alternate?: string) {
+  if (!alternate) return [primary]
+  return primary.includes(':') ? [alternate, primary] : [primary, alternate]
+}
+
 export function orderedNodes(network: Config['Network']) {
   return Object.entries(network).sort(([, a], [, b]) =>
     (a.Order || Number.MAX_SAFE_INTEGER) - (b.Order || Number.MAX_SAFE_INTEGER)

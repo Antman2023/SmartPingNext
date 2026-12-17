@@ -1,6 +1,7 @@
 package g
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -71,7 +72,7 @@ func subscriptionPool(c *Config, publisher string) ([]string, error) {
 		return nil, ErrCloudInvalid
 	}
 	network := make(map[string]NetworkMember, len(c.Network))
-	defaults := []string{}
+	probes := []string{}
 	for addr, node := range c.Network {
 		if addr != node.Addr || !validNodeIP(addr) {
 			return nil, ErrCloudInvalid
@@ -94,17 +95,32 @@ func subscriptionPool(c *Config, publisher string) ([]string, error) {
 		node.Topology = slices.DeleteFunc(slices.Clone(node.Topology), func(rule map[string]string) bool { return net.ParseIP(rule["Addr"]).IsLoopback() })
 		network[node.Addr] = node
 		if probe {
-			defaults = append(defaults, node.Addr)
-			if node.AlternateAddr != "" {
-				defaults = append(defaults, node.AlternateAddr)
-			}
+			probes = append(probes, node.Addr)
 		}
 	}
 	if len(network) == 0 {
 		return nil, ErrCloudInvalid
 	}
 	c.Network = network
-	slices.Sort(defaults)
+	// Sort primary keys first so a dual-stack probe stays together. Go's
+	// JSON map order is the display fallback when two ranks are equal.
+	slices.SortFunc(probes, func(a, b string) int {
+		rankA := cmp.Or(network[a].Order, maxConfigNetworkNodes+1)
+		rankB := cmp.Or(network[b].Order, maxConfigNetworkNodes+1)
+		return cmp.Or(cmp.Compare(rankA, rankB), cmp.Compare(a, b))
+	})
+	defaults := make([]string, 0, len(probes))
+	for _, ip := range probes {
+		other := network[ip].AlternateAddr
+		if other == "" {
+			defaults = append(defaults, ip)
+			continue
+		}
+		if net.ParseIP(ip).To4() == nil {
+			ip, other = other, ip
+		}
+		defaults = append(defaults, ip, other)
+	}
 	return defaults, nil
 }
 
