@@ -110,41 +110,56 @@
               <label v-for="mode in ['local', 'cloud']" :key="mode">
                 <input
                   type="radio" name="mode" :checked="(formConfig.Mode.Type || 'local') === mode"
-                  :disabled="!configReady" @change="formConfig.Mode.Type = mode" />
+                  :disabled="!configReady" @change="chooseMode(mode)" />
                 {{ mode === 'local' ? $t('config.local') : $t('config.cloud') }}
               </label>
             </div>
           </div>
           <template v-if="cloudMode">
+            <div class="mode-options">
+              <label v-for="role in ['managed', 'subscriber']" :key="role">
+                <input
+                  type="radio" name="cloud-role" :checked="cloudRole === role"
+                  :disabled="!configReady || saving || cloudBusy" @change="chooseRole(role)" />
+                {{ role === 'managed' ? $t('config.managed') : $t('config.subscriber') }}
+              </label>
+            </div>
+            <p class="surface-panel__description">{{ cloudRole === 'managed' ? $t('config.managedHint') : $t('config.subscriberHint') }}</p>
             <label for="cloud-url">{{ $t('config.endpoint') }}</label>
             <el-input
               id="cloud-url" v-model.trim="formConfig.Mode.Endpoint" type="password"
               autocomplete="new-password" show-password :placeholder="formConfig.Mode.EndpointConfigured === 'true' ? $t('config.keepEndpoint') : 'https://…/config.json'"
-              @input="discoveredTemplates = []" />
-            <label for="cloud-template">{{ $t('config.templates') }}</label>
-            <select
-              id="cloud-template" class="ip-select" :value="formConfig.Mode.Template || ''"
-              :disabled="!configReady || cloudBusy" @change="chooseTemplate(($event.target as HTMLSelectElement).value)"
-            >
-              <option value="">{{ $t('config.autoIdentity') }}</option>
-              <option v-for="name in templateOptions" :key="name" :value="name">{{ name }}</option>
-            </select>
-            <p class="surface-panel__description">{{ $t('config.templateChoice') }}</p>
-            <fieldset class="local-preferences">
-              <legend>{{ $t('config.keepLocal') }}</legend>
-              <label>
-                <input v-model="formConfig.Mode.KeepLocalOrder" type="checkbox" true-value="true" false-value="false" />
-                {{ $t('config.keepLocalOrder') }}
-              </label>
-              <label>
-                <input v-model="formConfig.Mode.KeepLocalPing" type="checkbox" true-value="true" false-value="false" />
-                {{ $t('config.keepLocalPing') }}
-              </label>
-              <label>
-                <input v-model="formConfig.Mode.KeepLocalTopology" type="checkbox" true-value="true" false-value="false" />
-                {{ $t('config.topoConfig') }}
-              </label>
-            </fieldset>
+              @input="changeEndpoint" />
+            <template v-if="cloudRole === 'subscriber'">
+              <label for="cloud-template">{{ $t('config.templates') }}</label>
+              <input
+                id="cloud-template" class="ip-select" list="cloud-templates" maxlength="64"
+                :value="formConfig.Mode.Template || ''" :placeholder="$t('config.customTargets')"
+                :disabled="!configReady || cloudBusy || saving"
+                @input="chooseTemplate(($event.target as HTMLInputElement).value)" />
+              <datalist id="cloud-templates">
+                <option v-for="name in discoveredTemplates" :key="name" :value="name" />
+              </datalist>
+              <p class="surface-panel__description">{{ $t('config.templateChoice') }}</p>
+            </template>
+            <details :key="cloudRole" :open="cloudRole === 'subscriber'">
+              <summary>{{ $t('config.advancedCloud') }}</summary>
+              <fieldset class="local-preferences">
+                <legend>{{ $t('config.keepLocal') }}</legend>
+                <label>
+                  <input v-model="formConfig.Mode.KeepLocalOrder" type="checkbox" true-value="true" false-value="false" />
+                  {{ $t('config.keepLocalOrder') }}
+                </label>
+                <label>
+                  <input v-model="formConfig.Mode.KeepLocalPing" type="checkbox" true-value="true" false-value="false" />
+                  {{ $t('config.keepLocalPing') }}
+                </label>
+                <label>
+                  <input v-model="formConfig.Mode.KeepLocalTopology" type="checkbox" true-value="true" false-value="false" />
+                  {{ $t('config.topoConfig') }}
+                </label>
+              </fieldset>
+            </details>
             <p class="surface-panel__description">{{ $t('config.cloudHint') }}</p>
             <div v-if="!isDirty" role="status">
               {{ cloudStatus }}
@@ -829,12 +844,28 @@ const formConfig = createConfigDraft({
 })
 
 const cloudMode = computed(() => formConfig.Mode.Type === 'cloud')
+const cloudRole = computed(() => formConfig.Mode.Role || (formConfig.Mode.Template ? 'subscriber' : 'managed'))
+function changeEndpoint() {
+  discoveredTemplates.value = []
+  formConfig.Mode.Role = cloudRole.value
+}
+function chooseMode(mode: string) {
+  formConfig.Mode.Type = mode
+  if (mode === 'cloud' && !formConfig.Mode.Role && !formConfig.Mode.Template) formConfig.Mode.Role = 'managed'
+}
+function chooseRole(role: string) {
+  formConfig.Mode.Role = role
+  chooseTemplate('')
+  const keep = role === 'subscriber' ? 'true' : 'false'
+  for (const key of ['KeepLocalOrder', 'KeepLocalPing', 'KeepLocalTopology']) formConfig.Mode[key] = keep
+}
 const canSort = computed(() => !cloudMode.value || formConfig.Mode.KeepLocalOrder === 'true')
 const discoveredTemplates = ref<string[]>([])
-const templateOptions = computed(() => Array.from(new Set([
-  ...discoveredTemplates.value, ...(formConfig.Mode.Template ? [formConfig.Mode.Template] : [])
-])))
 function chooseTemplate(name: string) {
+  if (cloudRole.value === 'subscriber') {
+    formConfig.Mode.Role = 'subscriber'
+    formConfig.Mode.KeepLocalPing = name ? 'false' : 'true'
+  }
   if (name) formConfig.Mode.Template = name
   else delete formConfig.Mode.Template
   delete formConfig.Mode.Status
@@ -1332,7 +1363,7 @@ async function runCloud(action: 'test' | 'sync') {
     const result = await cloudAction(action, password.value, formConfig.Mode.Endpoint || '',
       controller.signal, formConfig.Mode.Template || '', names => {
         if (!isUnmounted) discoveredTemplates.value = names
-      })
+      }, cloudRole.value)
     if (isUnmounted) return
     if (result === 'success') ElMessage.success(syncing ? t('config.syncSuccess') : t('config.testSuccess'))
     else if (result === 'cloud_identity' && !syncing && discoveredTemplates.value.length) {
@@ -1377,9 +1408,17 @@ const handleSave = async () => {
   try {
     await configStore.saveConfig(submittedConfig, password.value, controller.signal)
     if (!isUnmounted) {
+      if (submittedConfig.Mode.Type === 'cloud' && submittedConfig.Mode.Role && currentSnapshot.value === submittedSnapshot) {
+        saving.value = false
+        password.value = ''
+        await loadConfig()
+        if (!isUnmounted && !configError.value) ElMessage.success(t('common.saveSuccess'))
+        return
+      }
       if (submittedConfig.Mode.Endpoint || submittedConfig.Mode.Type === 'local') {
         const mode = submittedConfig.Mode
         if (mode.Type === 'local') {
+          delete mode.Role
           delete mode.Template
           delete mode.KeepLocalPing
           delete mode.KeepLocalOrder
@@ -1400,7 +1439,7 @@ const handleSave = async () => {
     }
   } catch (error: unknown) {
     if (!isUnmounted && !isRequestCanceled(error)) {
-      ElMessage.error(t('common.saveFailed') + ': ' + (error instanceof Error ? error.message : ''))
+      ElMessage.error(cloudFailure(error instanceof Error ? error.message : '', t('common.saveFailed') + ': ' + (error instanceof Error ? error.message : '')))
     }
     if (!isRequestCanceled(error)) {
       console.error('保存失败', error)
@@ -1807,6 +1846,7 @@ const editPingConfig = (row: NetworkListItem) => {
   const currentPingTargets = new Set(session.node.Ping)
 
   pingTargetList.value = orderedNodes(formConfig.Network)
+    .filter(([addr]) => !cloudMode.value || cloudRole.value !== 'subscriber' || addr !== formConfig.Addr)
     .flatMap(([addr, network]) => (network.AlternateAddr ? [addr, network.AlternateAddr] : [addr])
       .map(ip => ({
         _original: network,
@@ -2235,7 +2275,7 @@ onUnmounted(() => {
     grid-template-columns: minmax(0, 1fr);
   }
 }
-.mode-options { display: flex; gap: 12px; font-size: 14px; }
+.mode-options { display: flex; flex-wrap: wrap; gap: 12px; font-size: 14px; }
 .local-preferences {
   display: flex;
   flex-wrap: wrap;

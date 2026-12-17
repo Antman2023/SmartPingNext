@@ -300,7 +300,7 @@ func SaveCloudConfigContext(ctx context.Context, url string) (Config, error) {
 // CheckCloudConfig downloads and validates the same candidate as a sync,
 // without publishing it, writing files or changing sync timestamps.
 func CheckCloudConfig(ctx context.Context, endpoint string) error {
-	_, err := CheckCloudTemplate(ctx, endpoint, nil)
+	_, err := CheckCloudTemplate(ctx, endpoint, nil, "")
 	return err
 }
 

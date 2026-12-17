@@ -546,7 +546,13 @@ func configApiRoutes(mux *http.ServeMux) {
 		nconfig.Ver = currentConfig.Ver
 		nconfig.Port = currentConfig.Port
 		nconfig.Password = currentConfig.Password
-		if err := g.ApplyConfig(nconfig); err != nil {
+		if nconfig.Mode["Type"] == "cloud" && nconfig.Mode["Role"] != "" {
+			if err := g.ApplyCloudSettings(r.Context(), nconfig); err != nil {
+				preout["info"] = g.CloudFailure(err)
+				RenderJson(w, preout)
+				return
+			}
+		} else if err := g.ApplyConfig(nconfig); err != nil {
 			preout["info"] = err.Error()
 			RenderJson(w, preout)
 			return
@@ -562,6 +568,7 @@ func configApiRoutes(mux *http.ServeMux) {
 
 func prepareWebMode(mode map[string]string) {
 	if mode["Type"] != "cloud" {
+		delete(mode, "Role")
 		delete(mode, "Template")
 		delete(mode, "KeepLocalPing")
 		delete(mode, "KeepLocalOrder")
@@ -603,7 +610,7 @@ func handleCloudAction(w http.ResponseWriter, r *http.Request) {
 			value := r.PostForm.Get("template")
 			choice = &value
 		}
-		templates, err = g.CheckCloudTemplate(r.Context(), endpoint, choice)
+		templates, err = g.CheckCloudTemplate(r.Context(), endpoint, choice, r.PostForm.Get("role"))
 	case "sync":
 		err = funcs.SyncCloud(r.Context())
 	default:

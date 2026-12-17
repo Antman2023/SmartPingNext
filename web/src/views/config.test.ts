@@ -20,6 +20,9 @@ const compiled = ts.transpileModule(compileScript(descriptor, { id: 'config-test
 }).outputText
 
 interface ConfigSetup {
+  chooseMode: (mode: string) => void
+  chooseRole: (role: string) => void
+  chooseTemplate: (name: string) => void
   moveNode: (addr: string, to: number) => void
   sortNodes: (key: 'Name' | 'Addr' | 'reset') => void
   runCloud: (action: 'test' | 'sync') => Promise<void>
@@ -2183,6 +2186,31 @@ test('node order survives a save without changing configured probes', async (t) 
   assert.deepEqual([...saved.Network['127.0.0.1']!.Ping], ['192.0.2.10', '192.0.2.2'])
   view.sortNodes('reset')
   assert.ok(view.networkList.value.every((row) => row._original.Order === undefined))
+})
+
+test('cloud roles set independent defaults and save without a connection test', async t => {
+  const { view, saveConfig, loadConfig, cloudAction } = createView(t)
+  await view.loadConfig()
+  view.chooseMode('cloud')
+  assert.equal(view.formConfig.Mode.Role, 'managed')
+  view.chooseRole('subscriber')
+  const mode = view.formConfig.Mode
+  assert.equal(mode.KeepLocalOrder, 'true')
+  assert.equal(mode.KeepLocalTopology, 'true')
+  assert.equal(mode.KeepLocalPing, 'true')
+  view.chooseTemplate('Home')
+  assert.equal(mode.KeepLocalPing, 'false')
+  view.chooseRole('managed')
+  assert.equal(mode.Template, undefined)
+  assert.equal(mode.KeepLocalTopology, 'false')
+  view.chooseRole('subscriber')
+  mode.Endpoint = 'https://config.example/node'
+  view.password.value = 'test'
+  await view.handleSave()
+  assert.equal(saveConfig.mock.callCount(), 1)
+  assert.equal(cloudAction.mock.callCount(), 0)
+  assert.equal(loadConfig.mock.callCount(), 2)
+  assert.equal(view.password.value, '')
 })
 
 test('cloud test does not save and sync requires a clean draft and password', async (t) => {

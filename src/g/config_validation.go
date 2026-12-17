@@ -243,6 +243,15 @@ func validateMode(mode map[string]string) error {
 	if modeType != "cloud" {
 		return errors.New("非法运行模式!")
 	}
+	switch mode["Role"] {
+	case "", "subscriber":
+	case "managed":
+		if mode["Template"] != "" {
+			return ErrCloudInvalid
+		}
+	default:
+		return ErrCloudInvalid
+	}
 	endpoint, err := url.Parse(mode["Endpoint"])
 	if err != nil || !validCloudEndpoint(endpoint) {
 		return errors.New("非法云配置地址!")

@@ -44,16 +44,18 @@ export const fetchConfig = async (signal?: AbortSignal): Promise<Config> => {
   return validateConfigResponse(await request.get<unknown, unknown>('/config.json', { signal }))
 }
 
-export const fetchProxyConfig = async (url: string, signal?: AbortSignal): Promise<Config> => {
+export const fetchProxyConfig = async (url: string, signal?: AbortSignal, timeout?: number): Promise<Config> => {
   const params = new URLSearchParams({ g: `${url}/api/config.json` })
-  return validateConfigResponse(await request.get<unknown, unknown>(`/proxy.json?${params.toString()}`, proxyRequestConfig(signal)))
+  const options = proxyRequestConfig(signal)
+  if (timeout) options.timeout = Math.min(timeout, options.timeout)
+  return validateConfigResponse(await request.get<unknown, unknown>(`/proxy.json?${params.toString()}`, options))
 }
 
 export async function cloudAction(action: 'test' | 'sync', password: string, endpoint: string,
-  signal: AbortSignal, template = '', onTemplates?: (names: string[]) => void) {
+  signal: AbortSignal, template = '', onTemplates?: (names: string[]) => void, role = '') {
   const options: ApiRequestConfig = { signal, timeout: 30000, validateBusinessStatus: false }
   const result = await request.post<unknown, { status: string; error?: string; templates?: unknown }>(
-    '/cloud.json', new URLSearchParams({ action, password, endpoint, template }),
+    '/cloud.json', new URLSearchParams({ action, password, endpoint, template, role }),
     options
   )
   if (action === 'test') {
@@ -74,7 +76,11 @@ export const saveConfig = async (
   const data = new URLSearchParams()
   data.append('config', JSON.stringify(config))
   data.append('password', password)
-  const result = await request.post<unknown, unknown>('/saveconfig.json', data, { signal })
+  const options: ApiRequestConfig = config.Mode?.Role && config.Mode.Type === 'cloud'
+    ? { signal, timeout: 30000, validateBusinessStatus: false } : { signal }
+  const result = await request.post<unknown, unknown>('/saveconfig.json', data, options)
+  if (result && typeof result === 'object' && 'status' in result && result.status === 'false' && 'info' in result &&
+      typeof result.info === 'string') throw new Error(result.info)
   if (typeof result !== 'object' || result === null || Array.isArray(result) ||
     !('status' in result) || ![true, 'true', 200].includes(result.status as string | number | boolean)) {
     throw new Error(i18n.global.t('common.configSaveUnconfirmed'))
