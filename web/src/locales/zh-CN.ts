@@ -87,7 +87,7 @@ export default {
     noReverseTargets: '没有可用的反向监控数据源。回环地址仅本机可用，请选择其他探针或检查探测目标。',
     noMonitorTargets: '当前节点没有配置监控目标',
     searchNodesShort: '搜索节点',
-    autoPageSize: '自适应',
+    autoPageSize: '自动',
     searchMonitorTargets: '按名称或 IP 搜索节点',
     noMatchingMonitorTargets: '没有匹配的节点',
     allTargets: '全部',
@@ -183,6 +183,7 @@ export default {
     unicom: '联通',
     mobile: '移动',
     noData: '当前时间没有可显示的延迟数据',
+    noRecentData: '该节点最近 5 分钟没有可用的地图数据，请稍后刷新或选择历史时间。',
     chartLoadFailed: '地图组件加载失败'
   },
   // 检测工具页面

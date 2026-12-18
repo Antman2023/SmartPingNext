@@ -185,6 +185,7 @@ export default {
     unicom: 'Unicom',
     mobile: 'Mobile',
     noData: 'No latency data is available for this time',
+    noRecentData: 'No map data from this node in the last 5 minutes. Refresh later or select a historical time.',
     chartLoadFailed: 'Map component failed to load'
   },
   // Tools page

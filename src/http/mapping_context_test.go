@@ -143,3 +143,52 @@ func TestDecodeMappingFamilies(t *testing.T) {
 		}
 	}
 }
+
+func TestLiveMappingUsesNewestUsableNodeMinute(t *testing.T) {
+	db, _ := historyReadFixtureWithDriver(t, "sqlite")
+	if _, err := db.Exec("CREATE TABLE mappinglog(logtime TEXT PRIMARY KEY, mapjson TEXT)"); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 19, 0, 2, 25, 0, time.FixedZone("UTC+8", 8*3600))
+	minute := func(age int) string { return now.Add(-time.Duration(age) * time.Minute).Format("2006-01-02 15:04") }
+	insert := func(age int, raw string) {
+		t.Helper()
+		if _, err := db.Exec("REPLACE INTO mappinglog VALUES (?, ?)", minute(age), raw); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(age int, history bool) g.ChinaMp {
+		t.Helper()
+		data, err := readMappingSnapshot(context.Background(), db, now, minute(age), history)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	const valid = `{"v6:cmcc":[{"name":"广东","value":0}]}`
+	insert(-1, valid)
+	insert(6, valid)
+	if d := read(0, false); !d.NoRecentData || len(d.Avgdelay["v6:cmcc"]) != 0 {
+		t.Fatalf("expired or future data returned: %+v", d)
+	}
+	insert(5, valid)
+	insert(1, `{"ctcc":[]}`)
+	insert(0, `{"ctcc":[`)
+	if d := read(0, false); d.NoRecentData || d.Subtext != minute(5) || len(d.Avgdelay["v6:cmcc"]) != 1 {
+		t.Fatalf("missing valid fallback: %+v", d)
+	}
+	for _, age := range []int{1, 2} {
+		if d := read(age, true); d.Subtext != minute(age) || d.NoRecentData || len(d.Avgdelay["v6:cmcc"]) != 0 {
+			t.Fatalf("historical time changed: %+v", d)
+		}
+	}
+	if d := read(6, true); len(d.Avgdelay["v6:cmcc"]) != 1 {
+		t.Fatalf("historical data expired: %+v", d)
+	}
+	for _, age := range []int{3, 0} {
+		insert(age, valid)
+		if d := read(0, false); d.Subtext != minute(age) {
+			t.Fatalf("got %s, want %s", d.Subtext, minute(age))
+		}
+	}
+}

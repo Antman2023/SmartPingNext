@@ -8,10 +8,10 @@ const storageKey = 'smartping.monitor.pageSize'
 
 function readSize() {
   try {
-    const size = Number(localStorage.getItem(storageKey) || 12)
+    const size = Number(localStorage.getItem(storageKey) ?? autoSize)
     if (monitorSizes.includes(size)) return size
   } catch { /* Storage may be disabled. */ }
-  return 12
+  return autoSize
 }
 
 export function fitMonitorPage(columns: number, available: number, height: number, gap: number) {

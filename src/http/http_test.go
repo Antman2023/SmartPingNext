@@ -1108,8 +1108,8 @@ func TestResolveMappingDataKey(t *testing.T) {
 	now := time.Date(2026, 9, 2, 4, 30, 45, 0, time.UTC)
 
 	key, err := resolveMappingDataKey(url.Values{}, now, location)
-	if err != nil || key != "2026-09-02 12:29" {
-		t.Fatalf("default key = %q, err %v; want 2026-09-02 12:29", key, err)
+	if err != nil || key != "2026-09-02 12:30" {
+		t.Fatalf("default key = %q, err %v; want 2026-09-02 12:30", key, err)
 	}
 
 	key, err = resolveMappingDataKey(url.Values{"d": {"2026-09-01 08:05"}}, now, location)

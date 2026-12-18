@@ -1405,3 +1405,28 @@ test('manual sizes and auto mode preserve pagination and filtered matches', () =
   assert.equal(list.currentPage.value, 1)
   assert.deepEqual(list.visibleTargets.value, ['109'])
 })
+
+test('monitor pagination defaults to Auto and preserves saved manual sizes including 12', () => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  const identity = (value: string) => value
+  let stored: string | null = null
+  const storage = {
+    getItem: (key: string) => key === 'smartping.monitor.pageSize' ? stored : null,
+    setItem: (_key: string, value: string) => { stored = value }
+  }
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: storage })
+  const open = () => useMonitorTargetList(vue.ref(['a']), identity, identity, identity)
+  try {
+    const list = open()
+    assert.equal(list.pageSize.value, autoSize)
+    for (const size of [12, 24, -1, autoSize]) {
+      list.pageSize.value = size
+      assert.equal(open().pageSize.value, size)
+    }
+    stored = 'bad'
+    assert.equal(open().pageSize.value, autoSize)
+  } finally {
+    if (previous) Object.defineProperty(globalThis, 'localStorage', previous)
+    else Reflect.deleteProperty(globalThis, 'localStorage')
+  }
+})

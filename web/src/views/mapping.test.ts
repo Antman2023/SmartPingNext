@@ -1032,3 +1032,20 @@ test('map restores filters and keeps a subscriber available without remote probi
   assert.equal(view.currentBaseUrl.value, '')
   assert.equal(getProxyMapping.mock.callCount(), 1)
 })
+
+test('live map clears expired samples and restores the actual node time on recovery', async t => {
+  const { view, getMapping, setOption } = createView(t, true)
+  view.isMapReady.value = true
+  await view.loadConfig()
+  getMapping.mock.mockImplementation(async () => ({
+    ...sample('local'), noRecentData: true, avgdelay: { ctcc: [], cucc: [], cmcc: [] }
+  }))
+  await view.loadMappingData()
+  const title = () => (setOption.mock.calls.at(-1)!.arguments[0] as { title: { subtext: string } }).title
+  assert.equal(view.latestData.value?.noRecentData, true)
+  assert.equal(title().subtext, '')
+  getMapping.mock.mockImplementation(async () => ({ ...sample('local'), subtext: '2026-09-06 12:04' }))
+  await view.loadMappingData()
+  assert.equal(title().subtext, '2026-09-06 12:04')
+  assert.equal(view.latestData.value?.noRecentData, undefined)
+})
