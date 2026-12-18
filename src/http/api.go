@@ -381,6 +381,12 @@ func configApiRoutes(mux *http.ServeMux) {
 			RenderJson(w, preout)
 			return
 		}
+		if !validToolFamily(form) {
+			preout.Error = "Invalid target family"
+			RenderJson(w, preout)
+			return
+		}
+		family := form.Get("family")
 		target, err := normalizeToolTarget(form["t"][0])
 		if err != nil {
 			preout.Error = "Unable to resolve destination host"
@@ -402,12 +408,15 @@ func configApiRoutes(mux *http.ServeMux) {
 		}
 		preout.Ping = g.PingSt{}
 		preout.Ping.MinDelay = -1
-		ipaddr, err := resolveToolIPAddrContext(r.Context(), target)
+		ipaddr, err := resolveToolFamily(r.Context(), target, family)
 		if err != nil {
 			if r.Context().Err() != nil {
 				return
 			}
 			preout.Error = "Unable to resolve destination host"
+			if family == "v4" || family == "v6" {
+				preout.Error += " (IP" + family + ")"
+			}
 			RenderJson(w, preout)
 			return
 		}

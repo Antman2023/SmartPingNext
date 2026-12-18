@@ -124,6 +124,12 @@ The map defaults to **All networks**. Each province is colored by the lowest ave
 
 The protocol selector’s **All** shows the combined result. New measurements also store per-family results. Historical samples without protocol information appear only under **All**.
 
+### Check tools
+
+Ping and MTR support target address family selection. Auto prefers IPv4 and falls back to IPv6 when no IPv4 address is available. Selecting IPv4 or IPv6 requires a matching address and leaves the probe management connection unchanged. Upgrade remote probes as older versions may ignore this setting.
+
+The local server appears as a probe even in subscriber mode. Local checks run directly without proxying a loopback address.
+
 ### Manual MTR
 
 In Diagnostics, select MTR, enter a target and start a check from upgraded probes. Each probe returns hop addresses, packets sent, loss and latency when finished. You can stop a check at any time. Intermediate routers may ignore ICMP, so loss at one hop does not necessarily indicate loss at the destination.

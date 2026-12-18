@@ -50,16 +50,27 @@
         </div>
 
         <div class="tools-view__search">
-          <el-select
+          <select
             v-model="toolType"
+            class="ip-select"
             :disabled="checking"
-            class="tools-view__tool-select"
             :aria-label="$t('tools.toolType')"
             @change="resetResults"
           >
-            <el-option label="ICMP PING" value="ping" />
-            <el-option label="MTR" value="mtr" />
-          </el-select>
+            <option value="ping">ICMP PING</option>
+            <option value="mtr">MTR</option>
+          </select>
+          <select
+            v-model="family"
+            class="ip-select"
+            :disabled="checking"
+            :aria-label="$t('common.ipFamily')"
+            @change="resetResults"
+          >
+            <option value="auto">{{ $t('tools.autoFamily') }}</option>
+            <option value="v4">IPv4</option>
+            <option value="v6">IPv6</option>
+          </select>
           <el-input
             v-model="target"
             :aria-label="$t('tools.enterTarget')"
@@ -113,7 +124,11 @@
                 />
               </template>
             </el-table-column>
-            <el-table-column prop="name" :label="$t('common.node')" min-width="140" />
+            <el-table-column prop="name" :label="$t('common.node')" min-width="140">
+              <template #default="{ row }">
+                {{ row.name }}<template v-if="row.addr === config?.Addr"> · {{ $t('mapping.local') }}</template>
+              </template>
+            </el-table-column>
             <el-table-column :label="$t('tools.resolvedIP')" min-width="160">
               <template #default="{ row }">
                 <span class="mono">{{ row.result?.ip || '-' }}</span>
@@ -229,8 +244,6 @@ import {
   ElCheckbox,
   ElInput,
   ElMessage,
-  ElOption,
-  ElSelect,
   ElTable,
   ElTableColumn,
   ElTooltip
@@ -240,7 +253,7 @@ import '@/plugins/elementPlusToolsStyles'
 import { Loading, SuccessFilled, Warning } from '@element-plus/icons-vue'
 import { isRequestCanceled } from '@/api'
 import { fetchConfig } from '@/api/config'
-import { runTools } from '@/api/tools'
+import { runTools, type ToolFamily } from '@/api/tools'
 import { mapWithConcurrency } from '@/utils/concurrency'
 import { formatTime } from '@/utils/format'
 import type { Config, MtrResponse, ToolsResult } from '@/types'
@@ -263,6 +276,7 @@ const defaultSort = { prop: 'AvgDelay', order: 'ascending' } as const
 const { t } = useI18n()
 const config = ref<Config | null>(null)
 const toolType = ref<'ping' | 'mtr'>('ping')
+const family = ref<ToolFamily>('auto')
 const target = ref('')
 const runTarget = ref('')
 const checking = ref(false)
@@ -359,18 +373,22 @@ const loadConfig = async () => {
     runTarget.value = ''
     lastRunAt.value = null
 
-    results.value = Object.values(cfg.Network)
-      .filter((node) => node.Smartping)
-      .map((node) => ({
-        name: node.Name,
-        addr: node.Addr,
-        port: cfg.Port,
-        checked: true,
-        loading: false,
-        canceled: false,
-        result: null,
-        error: null
-      }))
+    const probes = Object.values(cfg.Network)
+      .filter(node => node.Smartping || node.Addr === cfg.Addr)
+      .map(({ Addr, Name }) => ({ Addr, Name }))
+    if (!probes.some(node => node.Addr === cfg.Addr)) {
+      probes.push({ Addr: cfg.Addr, Name: cfg.Name || cfg.Addr })
+    }
+    results.value = probes.map((node) => ({
+      name: node.Addr === cfg.Addr ? cfg.Name || node.Name || cfg.Addr : node.Name,
+      addr: node.Addr,
+      port: cfg.Port,
+      checked: true,
+      loading: false,
+      canceled: false,
+      result: null,
+      error: null
+    }))
   } catch (error) {
     if (isRequestCanceled(error) || isUnmounted || requestId !== configRequestId) {
       return
@@ -463,6 +481,7 @@ const runCheck = async () => {
   }
 
   const mode = toolType.value
+  const requestedFamily = family.value
   const requestId = ++checkRequestId
   const controller = new AbortController()
   checkAbortController = controller
@@ -483,10 +502,11 @@ const runCheck = async () => {
       async (row) => {
         try {
           const result = await runTools(
-            nodeEndpoint(row.addr, row.port),
+            row.addr === config.value?.Addr ? '' : nodeEndpoint(row.addr, row.port),
             normalizedTarget,
             controller.signal,
-            mode
+            mode,
+            requestedFamily
           )
           if (isUnmounted || requestId !== checkRequestId) {
             return
@@ -496,6 +516,10 @@ const runCheck = async () => {
           }
           if (!(mode === 'mtr' ? isMtrResponse(result) : isToolsResult(result))) {
             throw new Error(t('tools.invalidResponse'))
+          }
+          // Older probes can ignore the family parameter and return IPv4.
+          if (requestedFamily !== 'auto' && result.ip.includes(':') !== (requestedFamily === 'v6')) {
+            throw new Error(t('tools.familyMismatch'))
           }
           row.result = result
         } catch (error: unknown) {
@@ -557,12 +581,12 @@ onUnmounted(() => {
 
 .tools-view__search {
   display: grid;
-  grid-template-columns: 180px minmax(0, 1fr) auto;
+  grid-template-columns: 135px 120px minmax(0, 1fr) auto;
   gap: 12px;
 }
 
-.tools-view__tool-select {
-  width: 100%;
+.tools-view__search .ip-select {
+  min-height: 32px;
 }
 
 .tools-view__run-actions {

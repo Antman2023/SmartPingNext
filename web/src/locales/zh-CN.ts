@@ -197,6 +197,8 @@ export default {
     average: '平均延迟',
     range: '最短 / 最长',
     completed: '完成',
+    autoFamily: '自动',
+    familyMismatch: '探针返回的 IP 协议与选择不符，请检查探针版本',
     toolType: '检测类型',
     toggleProbe: '选择探测节点 {name}',
     toggleAllProbes: '选择全部探测节点',

@@ -314,7 +314,21 @@ func resolveToolIPAddr(target string) (*net.IPAddr, error) {
 }
 
 func resolveToolIPAddrContext(ctx context.Context, target string) (*net.IPAddr, error) {
-	ipaddr, err := nettools.ResolveIPContext(ctx, target)
+	return resolveToolFamily(ctx, target, "")
+}
+
+func resolveToolFamily(ctx context.Context, target, family string) (*net.IPAddr, error) {
+	resolve := nettools.ResolveIPContext
+	switch family {
+	case "v4":
+		resolve = nettools.ResolveIPv4Context
+	case "v6":
+		resolve = nettools.ResolveIPv6Context
+	case "", "auto":
+	default:
+		return nil, errors.New("invalid target family")
+	}
+	ipaddr, err := resolve(ctx, target)
 	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return nil, ctxErr
