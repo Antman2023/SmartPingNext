@@ -27,6 +27,9 @@ interface TestResultRow {
 }
 
 interface ToolsSetup {
+  toolType: vue.Ref<string>
+  resetResults: () => void
+  milliseconds: (ns: number) => string
   results: vue.Ref<TestResultRow[]>
   sortedResults: vue.ComputedRef<TestResultRow[]>
   updateSort: (sort: { prop: string | null; order: 'ascending' | 'descending' | null }) => void
@@ -529,4 +532,29 @@ test('tools unmount cancels active probes and discards queued work and late fail
   assert.equal(runTools.mock.callCount(), 4)
   assert.equal(view.lastRunAt.value, null)
   assert.ok(view.results.value.every((row) => !row.result && !row.error))
+})
+
+test('manual MTR uses the longer proxy deadline and rejects invalid hop statistics', async t => {
+  const hop = { Host: '::1', Send: 10, Loss: 2, Best: 0, Avg: 1500000, Wrst: 3000000 }
+  const client = await createRequestClientFixture(t, (request, response) => {
+    const query = new URL(request.url!, 'http://127.0.0.1').searchParams
+    const remote = new URL(query.get('g')!)
+    assert.equal(remote.pathname, '/api/mtr.json')
+    assert.equal(remote.searchParams.get('t'), '::1')
+    assert.equal(query.get('t'), '60')
+    response.setHeader('Content-Type', 'application/json')
+    response.end(JSON.stringify({ status: 'true', error: '', ip: '::1', mtr: [hop] }))
+  })
+  const { view } = createView(t, client.runTools)
+  await view.loadConfig()
+  view.toolType.value = 'mtr'
+  view.target.value = '::1'
+  await view.runCheck()
+  assert.ok(view.results.value.every(row => row.result && !row.error))
+  assert.equal(view.milliseconds(hop.Avg), '1.50 ms')
+  hop.Loss = 11
+  await view.runCheck()
+  assert.ok(view.results.value.every(row => row.error === 'tools.invalidResponse'))
+  view.resetResults()
+  assert.ok(view.results.value.every(row => !row.error && !row.result))
 })

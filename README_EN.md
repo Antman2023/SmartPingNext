@@ -120,7 +120,15 @@ These two entries in `Network` let A and B probe each other over both protocols.
 
 Open a province in Settings, enter a network name such as `CN2` or `CERNET`, select **Add network** and enter one IPv4 or IPv6 address per line. Use the same name across provinces to show them together. Custom keys take the form `line:CN2`. The three built-in keys stay unchanged.
 
-The map displays one network at a time. Select a province to compare delays across networks. **All** shows the combined result. New measurements also store per-family results. Historical samples without protocol information appear only under **All**.
+The map defaults to **All networks**. Each province is colored by the lowest average latency among its networks. Hover for per-network averages, select a province for a persistent comparison, or switch to one network. The source list includes the local node. The browser remembers the protocol, network and province.
+
+The protocol selector’s **All** shows the combined result. New measurements also store per-family results. Historical samples without protocol information appear only under **All**.
+
+### Manual MTR
+
+In Diagnostics, select MTR, enter a target and start a check from upgraded probes. Each probe returns hop addresses, packets sent, loss and latency when finished. You can stop a check at any time. Intermediate routers may ignore ICMP, so loss at one hop does not necessarily indicate loss at the destination.
+
+Manual MTR shares Ping access controls and rate limits. Each probe runs up to two manual MTR checks at once. Discovery stops after 32 hops or six consecutive unresponsive hops. The probe timeout for a check is 50 seconds.
 
 ## IPv6 configuration
 
@@ -254,7 +262,8 @@ Rebuild the backend afterward. Configure your reverse proxy to forward requests 
 | `/api/topology.json` | GET | Get topology status |
 | `/api/alert.json` | GET | Get alert logs |
 | `/api/mapping.json` | GET | Get map latency data |
-| `/api/tools.json` | GET | Online diagnostics |
+| `/api/tools.json` | GET | ICMP Ping |
+| `/api/mtr.json` | GET | Manual MTR with target parameter `t` |
 | `/api/cloud.json` | POST | Password-protected cloud check or sync (form fields `password`, `action=test/sync`, optional `endpoint` for tests) |
 | `/api/verify-password.json` | POST | Verify configuration password |
 | `/api/saveconfig.json` | POST | Save configuration |

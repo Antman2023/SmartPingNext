@@ -52,10 +52,13 @@
         <div class="tools-view__search">
           <el-select
             v-model="toolType"
+            :disabled="checking"
             class="tools-view__tool-select"
             :aria-label="$t('tools.toolType')"
+            @change="resetResults"
           >
             <el-option label="ICMP PING" value="ping" />
+            <el-option label="MTR" value="mtr" />
           </el-select>
           <el-input
             v-model="target"
@@ -116,46 +119,72 @@
                 <span class="mono">{{ row.result?.ip || '-' }}</span>
               </template>
             </el-table-column>
-            <el-table-column :label="$t('tools.sent')" width="80" align="center">
+            <el-table-column v-if="toolType === 'mtr'" :label="$t('tools.route')" min-width="610">
               <template #default="{ row }">
-                {{ row.result?.ping?.SendPk ?? '-' }}
+                <table v-if="row.result?.mtr" class="tools-view__hops">
+                  <thead>
+                    <tr>
+                      <th v-for="key in ['hop', 'host', 'sent', 'packetLoss', 'average', 'range']" :key="key">
+                        {{ $t(`tools.${key}`) }}
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr v-for="(hop, index) in row.result.mtr" :key="index">
+                      <td>{{ Number(index) + 1 }}</td>
+                      <td class="mono">{{ hop.Host }}</td>
+                      <td>{{ hop.Send }}</td>
+                      <td :class="{ 'text-danger': hop.Loss > 0 }">{{ (100 * hop.Loss / hop.Send).toFixed(1) }}%</td>
+                      <td>{{ hop.Loss === hop.Send ? '—' : milliseconds(hop.Avg) }}</td>
+                      <td>{{ hop.Loss === hop.Send ? '—' : milliseconds(hop.Best) + ' / ' + milliseconds(hop.Wrst) }}</td>
+                    </tr>
+                  </tbody>
+                </table>
+                <span v-else>—</span>
               </template>
             </el-table-column>
-            <el-table-column :label="$t('tools.received')" width="80" align="center">
-              <template #default="{ row }">
-                {{ row.result?.ping?.RevcPk ?? '-' }}
-              </template>
-            </el-table-column>
-            <el-table-column
-              prop="LossPk"
-              :label="$t('tools.packetLoss')"
-              width="110"
-              align="center"
-              sortable="custom"
-            >
-              <template #default="{ row }">
-                <span :class="{ 'text-danger': row.result?.ping?.LossPk > 0 }">
-                  {{ row.result?.ping?.LossPk !== undefined ? row.result.ping.LossPk + '%' : '-' }}
-                </span>
-              </template>
-            </el-table-column>
-            <el-table-column
-              prop="AvgDelay"
-              :label="$t('tools.latencyByAverage')"
-              min-width="200"
-              sortable="custom"
-            >
-              <template #default="{ row }">
-                <template v-if="row.result?.ping?.RevcPk > 0">
-                  <span class="tools-view__delay mono">
-                    {{ row.result.ping.MinDelay?.toFixed(1) || '-' }} /
-                    {{ row.result.ping.AvgDelay?.toFixed(1) || '-' }} /
-                    {{ row.result.ping.MaxDelay?.toFixed(1) || '-' }} ms
+            <template v-else>
+              <el-table-column :label="$t('tools.sent')" width="80" align="center">
+                <template #default="{ row }">
+                  {{ row.result?.ping?.SendPk ?? '-' }}
+                </template>
+              </el-table-column>
+              <el-table-column :label="$t('tools.received')" width="80" align="center">
+                <template #default="{ row }">
+                  {{ row.result?.ping?.RevcPk ?? '-' }}
+                </template>
+              </el-table-column>
+              <el-table-column
+                prop="LossPk"
+                :label="$t('tools.packetLoss')"
+                width="110"
+                align="center"
+                sortable="custom"
+              >
+                <template #default="{ row }">
+                  <span :class="{ 'text-danger': row.result?.ping?.LossPk > 0 }">
+                    {{ row.result?.ping?.LossPk !== undefined ? row.result.ping.LossPk + '%' : '-' }}
                   </span>
                 </template>
-                <span v-else>-</span>
-              </template>
-            </el-table-column>
+              </el-table-column>
+              <el-table-column
+                prop="AvgDelay"
+                :label="$t('tools.latencyByAverage')"
+                min-width="200"
+                sortable="custom"
+              >
+                <template #default="{ row }">
+                  <template v-if="row.result?.ping?.RevcPk > 0">
+                    <span class="tools-view__delay mono">
+                      {{ row.result.ping.MinDelay?.toFixed(1) || '-' }} /
+                      {{ row.result.ping.AvgDelay?.toFixed(1) || '-' }} /
+                      {{ row.result.ping.MaxDelay?.toFixed(1) || '-' }} ms
+                    </span>
+                  </template>
+                  <span v-else>-</span>
+                </template>
+              </el-table-column>
+            </template>
             <el-table-column :label="$t('common.status')" width="108" align="center">
               <template #default="{ row }">
                 <el-icon v-if="row.loading" class="is-loading"><Loading /></el-icon>
@@ -174,7 +203,7 @@
                   class="tools-view__status text-success"
                 >
                   <el-icon><SuccessFilled /></el-icon>
-                  <span>{{ $t('tools.succeeded') }}</span>
+                  <span>{{ $t(toolType === 'mtr' ? 'tools.completed' : 'tools.succeeded') }}</span>
                 </span>
                 <span v-else class="tools-view__status tools-view__status--muted">
                   {{ row.canceled ? $t('tools.canceled') : $t('tools.notRun') }}
@@ -214,7 +243,7 @@ import { fetchConfig } from '@/api/config'
 import { runTools } from '@/api/tools'
 import { mapWithConcurrency } from '@/utils/concurrency'
 import { formatTime } from '@/utils/format'
-import type { Config, ToolsResult } from '@/types'
+import type { Config, MtrResponse, ToolsResult } from '@/types'
 
 interface ResultRow {
   name: string
@@ -223,7 +252,7 @@ interface ResultRow {
   checked: boolean
   loading: boolean
   canceled: boolean
-  result: ToolsResult | null
+  result: ToolsResult | MtrResponse | null
   error: string | null
 }
 
@@ -233,7 +262,7 @@ type SortOrder = 'ascending' | 'descending'
 const defaultSort = { prop: 'AvgDelay', order: 'ascending' } as const
 const { t } = useI18n()
 const config = ref<Config | null>(null)
-const toolType = ref('ping')
+const toolType = ref<'ping' | 'mtr'>('ping')
 const target = ref('')
 const runTarget = ref('')
 const checking = ref(false)
@@ -361,6 +390,29 @@ const loadConfig = async () => {
   }
 }
 
+const resetResults = () => {
+  runTarget.value = ''
+  lastRunAt.value = null
+  for (const row of results.value) {
+    row.result = null
+    row.error = null
+    row.canceled = false
+  }
+}
+
+const milliseconds = (ns: number) => (ns / 1e6).toFixed(2) + ' ms'
+
+const isMtrResponse = (value: unknown): value is MtrResponse => {
+  const result = value as MtrResponse | null
+  return result?.status === 'true' && typeof result.ip === 'string' && !!result.ip &&
+    result.error === '' && Array.isArray(result.mtr) && result.mtr.length > 0 &&
+    result.mtr.length <= 32 && result.mtr.every(hop =>
+      typeof hop?.Host === 'string' && !!hop.Host && Number.isSafeInteger(hop.Send) &&
+      hop.Send > 0 && Number.isSafeInteger(hop.Loss) && hop.Loss >= 0 && hop.Loss <= hop.Send &&
+      [hop.Best, hop.Avg, hop.Wrst].every(n => Number.isFinite(n) && n >= 0) &&
+      hop.Best <= hop.Avg && hop.Avg <= hop.Wrst)
+}
+
 const isToolsResult = (value: unknown): value is ToolsResult => {
   if (typeof value !== 'object' || value === null) return false
   const result = value as Record<string, unknown>
@@ -410,6 +462,7 @@ const runCheck = async () => {
     return
   }
 
+  const mode = toolType.value
   const requestId = ++checkRequestId
   const controller = new AbortController()
   checkAbortController = controller
@@ -432,7 +485,8 @@ const runCheck = async () => {
           const result = await runTools(
             nodeEndpoint(row.addr, row.port),
             normalizedTarget,
-            controller.signal
+            controller.signal,
+            mode
           )
           if (isUnmounted || requestId !== checkRequestId) {
             return
@@ -440,7 +494,7 @@ const runCheck = async () => {
           if (result?.status === 'false' && typeof result.error === 'string' && result.error.trim()) {
             throw new Error(result.error)
           }
-          if (!isToolsResult(result)) {
+          if (!(mode === 'mtr' ? isMtrResponse(result) : isToolsResult(result))) {
             throw new Error(t('tools.invalidResponse'))
           }
           row.result = result
@@ -487,6 +541,20 @@ onUnmounted(() => {
 </script>
 
 <style scoped lang="scss">
+.tools-view__hops {
+  width: 100%;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+  border-collapse: collapse;
+}
+
+.tools-view__hops th,
+.tools-view__hops td {
+  padding: 4px;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--el-border-color-lighter);
+}
+
 .tools-view__search {
   display: grid;
   grid-template-columns: 180px minmax(0, 1fr) auto;

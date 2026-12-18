@@ -364,7 +364,7 @@ func configApiRoutes(mux *http.ServeMux) {
 	})
 
 	//检测工具API
-	mux.HandleFunc("/api/tools.json", func(w http.ResponseWriter, r *http.Request) {
+	handleTool := func(w http.ResponseWriter, r *http.Request) {
 		if !requireMethod(w, r, http.MethodGet) {
 			return
 		}
@@ -412,6 +412,10 @@ func configApiRoutes(mux *http.ServeMux) {
 			return
 		}
 		preout.Ip = ipaddr.String()
+		if r.URL.Path == "/api/mtr.json" {
+			serveMTR(w, r, preout.Ip, nettools.RunMtrContext)
+			return
+		}
 		type pingResult struct {
 			seq   int
 			delay float64
@@ -481,7 +485,9 @@ func configApiRoutes(mux *http.ServeMux) {
 		preout.Status = "true"
 		w.Header().Set("Content-Type", "application/json")
 		RenderJson(w, preout)
-	})
+	}
+	mux.HandleFunc("/api/tools.json", handleTool)
+	mux.HandleFunc("/api/mtr.json", handleTool)
 
 	mux.HandleFunc("/api/cloud.json", handleCloudAction)
 

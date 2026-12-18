@@ -76,6 +76,15 @@ export interface PingLogData {
   losspk: string[]
 }
 
+// Go time.Duration values are in nanoseconds.
+export interface MtrResponse {
+  status: string
+  error: string
+  ip: string
+  mtr: Pick<MtrResult, 'Host' | 'Send' | 'Loss' | 'Best' | 'Avg' | 'Wrst'>[]
+  ping?: never
+}
+
 export interface ToolsResult {
   status: string
   error: string

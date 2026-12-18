@@ -11,7 +11,7 @@ import ts from 'typescript'
 import * as vue from 'vue'
 import { compileScript, parse } from 'vue/compiler-sfc'
 import type { ChinaMapData } from '../types/index.js'
-import { formatMappingTooltip } from '../utils/chartTooltip.js'
+import { escapeTooltipText, formatMappingTooltip } from '../utils/chartTooltip.js'
 import * as calendarDate from '../utils/calendarDate.js'
 
 // Execute the actual view setup with controlled API responses and no browser renderer.
@@ -68,13 +68,14 @@ const sample = (name: string): ChinaMapData => ({
   avgdelay: { ctcc: [{ name: '广东', value: 10 }], cucc: [], cmcc: [] }
 })
 
-function createView(t: test.TestContext, validateResponses = false) {
+function createView(t: test.TestContext, validateResponses = false, localStorage?: Pick<Storage, 'getItem' | 'setItem'>) {
   const locale = vue.ref('zh-CN')
   const theme = vue.reactive({ theme: 'light' })
   const sidebar = vue.reactive({ isCollapsed: false })
   const timers = new Map<number, () => void>()
   let timerId = 0
   const window = {
+    localStorage,
     getComputedStyle: () => ({ getPropertyValue: () => '' }),
     removeEventListener: t.mock.fn(),
     setTimeout: (callback: () => void) => { timers.set(++timerId, callback); return timerId },
@@ -130,7 +131,7 @@ function createView(t: test.TestContext, validateResponses = false) {
     '@/api/config': { fetchConfig },
     '@/api/mapping': mappingApi,
     '@/utils/chartExport': chartExport,
-    '@/utils/chartTooltip': { formatMappingTooltip },
+    '@/utils/chartTooltip': { escapeTooltipText, formatMappingTooltip },
     '@/stores/sidebar': { useSidebarStore: () => sidebar },
     '@/utils/debounce': debounceExports,
     '@/stores/theme': { useThemeStore: () => theme },
@@ -983,4 +984,51 @@ test('map callbacks do not cancel the query started by an unfinished config load
     await view.refreshMapping()
     assert.equal(getMapping.mock.callCount(), 2)
   }
+})
+
+test('combined map uses per-province minimum and escapes custom networks', async t => {
+  const { view, setOption } = createView(t)
+  const data = sample('local')
+  data.avgdelay.cucc = [{ name: '广东', value: 0 }, { name: '北京', value: 15 }]
+  data.avgdelay['line:<test>'] = [{ name: '广东', value: 20 }]
+  data.avgdelay['v6:cucc'] = [{ name: '北京', value: 1 }]
+  view.latestData.value = data
+  view.isMapReady.value = true
+  view.updateChart(data)
+  const option = setOption.mock.calls.at(-1)!.arguments[0] as {
+    series: [{data: unknown[]}]
+    tooltip: {formatter: (item: unknown) => string}
+  }
+  assert.deepEqual(JSON.parse(JSON.stringify(option.series[0].data)), data.avgdelay.cucc)
+  const html = option.tooltip.formatter({ name: '广东', value: 0 })
+  assert.match(html, /mapping.fastest: 0.00ms/)
+  assert.match(html, /mapping.telecom: 10.00 ms/)
+  assert.match(html, /&lt;test&gt;: 20.00 ms/)
+})
+
+test('map restores filters and keeps a subscriber available without remote probing', async t => {
+  let raw = '{'
+  const storage = { getItem: () => raw, setItem: (_key: string, value: string) => { raw = value } }
+  const first = createView(t, false, storage).view
+  assert.equal(first.selectedLine.value, 'all')
+  first.selectedLine.value = 'cmcc'
+  first.family.value = 'v6'
+  first.province.value = '广东'
+  await vue.nextTick()
+  const { view, fetchConfig, getProxyMapping } = createView(t, false, storage)
+  assert.equal(view.selectedLine.value, 'cmcc')
+  assert.equal(view.family.value, 'v6')
+  assert.equal(view.province.value, '广东')
+  const Addr = '127.0.0.1'
+  fetchConfig.mock.mockImplementation(async () => ({
+    Addr, Name: 'Router', Port: 8899, Mode: { Type: 'cloud' },
+    Network: { [Addr]: { Addr, Smartping: false }, remote: { Addr: '2001:db8::1', Smartping: true } }
+  }))
+  await view.loadConfig()
+  assert.equal(view.agents.value.length, 2)
+  await view.switchAgent(view.agents.value[1]!)
+  await view.switchAgent(view.agents.value[0]!)
+  assert.equal(view.currentAgent.value, Addr)
+  assert.equal(view.currentBaseUrl.value, '')
+  assert.equal(getProxyMapping.mock.callCount(), 1)
 })
