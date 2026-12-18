@@ -111,3 +111,29 @@ func TestResolveIPv4CancelsResolverDial(t *testing.T) {
 		t.Fatal("resolver dial did not stop after cancellation")
 	}
 }
+
+func TestDualStackResolverFamily(t *testing.T) {
+	for _, tc := range []struct{ network, want string }{
+		{"ip", "192.0.2.1"}, {"ip4", "192.0.2.1"}, {"ip6", "2001:db8::1"},
+	} {
+		addr, err := resolveIPContext(context.Background(), "dual.example", tc.network, func(_ context.Context, network, host string) ([]net.IP, error) {
+			if network != tc.network || host != "dual.example" {
+				t.Fatalf("unexpected lookup %s %s", network, host)
+			}
+			return []net.IP{net.ParseIP("2001:db8::1"), net.ParseIP("192.0.2.1")}, nil
+		})
+		if err != nil || addr.String() != tc.want {
+			t.Fatalf("%s returned %v %v", tc.network, addr, err)
+		}
+	}
+	for _, ip := range []string{"192.0.2.1", "::ffff:192.0.2.1"} {
+		if _, err := ResolveIPv6Context(context.Background(), ip); err == nil {
+			t.Fatalf("accepted %s as IPv6", ip)
+		}
+	}
+	if _, err := resolveIPContext(context.Background(), "ipv4.example", "ip6", func(context.Context, string, string) ([]net.IP, error) {
+		return []net.IP{net.ParseIP("192.0.2.1")}, nil
+	}); err == nil {
+		t.Fatal("unexpected IPv4 fallback")
+	}
+}

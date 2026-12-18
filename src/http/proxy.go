@@ -32,8 +32,8 @@ var proxyTargetRules = map[string]proxyQueryRule{
 	"/api/alert.json":    newProxyQueryRule(nil, []string{"date"}),
 	"/api/mapping.json":  newProxyQueryRule(nil, []string{"d"}),
 	"/api/ping.json":     newProxyQueryRule([]string{"ip"}, []string{"starttime", "endtime"}),
-	"/api/mtr.json":      newProxyQueryRule([]string{"t"}, nil),
-	"/api/tools.json":    newProxyQueryRule([]string{"t"}, nil),
+	"/api/mtr.json":      newProxyQueryRule([]string{"t"}, []string{"family"}),
+	"/api/tools.json":    newProxyQueryRule([]string{"t"}, []string{"family"}),
 }
 
 func newProxyQueryRule(required []string, optional []string) proxyQueryRule {
@@ -214,7 +214,18 @@ func validateProxyTarget(rawTarget string) (*url.URL, error) {
 	return targetURL, nil
 }
 
+func validToolFamily(values url.Values) bool {
+	families, ok := values["family"]
+	if !ok {
+		return true
+	}
+	return len(families) == 1 && (families[0] == "auto" || families[0] == "v4" || families[0] == "v6")
+}
+
 func (r proxyQueryRule) validate(values url.Values) error {
+	if !validToolFamily(values) {
+		return errors.New("Proxy Target Query Not Allowed!")
+	}
 	for key := range values {
 		if _, ok := r.allowed[key]; !ok {
 			return errors.New("Proxy Target Query Not Allowed!")

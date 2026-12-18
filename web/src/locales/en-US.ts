@@ -199,6 +199,8 @@ export default {
     average: 'Average',
     range: 'Min / Max',
     completed: 'Completed',
+    autoFamily: 'Auto',
+    familyMismatch: 'The probe returned a different IP family. Check the probe version.',
     toolType: 'Check type',
     toggleProbe: 'Select probe node {name}',
     toggleAllProbes: 'Select all probe nodes',

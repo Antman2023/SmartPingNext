@@ -27,6 +27,7 @@ interface TestResultRow {
 }
 
 interface ToolsSetup {
+  family: vue.Ref<string>
   toolType: vue.Ref<string>
   resetResults: () => void
   milliseconds: (ns: number) => string
@@ -57,9 +58,10 @@ function createView(t: test.TestContext, requestTools?: (base: string, target: s
   )
   const fetchConfig = t.mock.fn(async (_signal?: AbortSignal) => ({
     Addr: '127.0.0.1',
+    Name: 'probe-5',
     Port: 8899,
     Network: Object.fromEntries(
-      Array.from({ length: 6 }, (_, i) => [
+      Array.from({ length: 5 }, (_, i) => [
         `192.0.2.${i + 1}`,
         { Name: `probe-${i}`, Addr: `192.0.2.${i + 1}`, Smartping: true }
       ])
@@ -382,10 +384,12 @@ test('tools preserves rejection reasons, isolates failures and recovers through 
     ping: { SendPk: 5, RevcPk: 5, LossPk: 0, MinDelay: 0, AvgDelay: 0, MaxDelay: 0 } }
   let reason: string | null = 'Time Limit Exceeded!'
   const client = await createRequestClientFixture(t, (request, response) => {
-    const query = new URL(request.url!, 'http://127.0.0.1').searchParams
-    const remote = new URL(query.get('g')!)
+    const url = new URL(request.url!, 'http://127.0.0.1')
+    const query = url.searchParams
+    const remote = query.has('g') ? new URL(query.get('g')!) : url
+    assert.equal(remote.searchParams.has('family'), false)
     assert.equal(remote.pathname, '/api/tools.json')
-    assert.equal(query.get('t'), '10')
+    if (query.has('g')) assert.equal(query.get('t'), '10')
     assert.equal(remote.searchParams.get('t'), 'https://example.test/a?q=a&b=1')
     response.setHeader('Content-Type', 'application/json')
     response.end(JSON.stringify(remote.hostname === '192.0.2.1' && reason !== null
@@ -490,7 +494,9 @@ test('tools suspends checks during config reload and resumes with the new endpoi
   }
   await view.runCheck()
   assert.equal(runTools.mock.callCount(), 6)
-  assert.ok(runTools.mock.calls.every((call) => call.arguments[0].endsWith(':9000') && call.arguments[1] === '127.0.0.2'))
+  assert.equal(runTools.mock.calls.filter(call => !call.arguments[0]).length, 1)
+  assert.ok(runTools.mock.calls.every(({ arguments: [base, target] }) =>
+    (!base || base.endsWith(':9000')) && target === '127.0.0.2'))
 })
 
 test('tools unmount prevents late config loads and new check requests', async (t) => {
@@ -537,11 +543,13 @@ test('tools unmount cancels active probes and discards queued work and late fail
 test('manual MTR uses the longer proxy deadline and rejects invalid hop statistics', async t => {
   const hop = { Host: '::1', Send: 10, Loss: 2, Best: 0, Avg: 1500000, Wrst: 3000000 }
   const client = await createRequestClientFixture(t, (request, response) => {
-    const query = new URL(request.url!, 'http://127.0.0.1').searchParams
-    const remote = new URL(query.get('g')!)
+    const url = new URL(request.url!, 'http://127.0.0.1')
+    const query = url.searchParams
+    const remote = query.has('g') ? new URL(query.get('g')!) : url
+    assert.equal(remote.searchParams.has('family'), false)
     assert.equal(remote.pathname, '/api/mtr.json')
     assert.equal(remote.searchParams.get('t'), '::1')
-    assert.equal(query.get('t'), '60')
+    if (query.has('g')) assert.equal(query.get('t'), '60')
     response.setHeader('Content-Type', 'application/json')
     response.end(JSON.stringify({ status: 'true', error: '', ip: '::1', mtr: [hop] }))
   })
@@ -557,4 +565,51 @@ test('manual MTR uses the longer proxy deadline and rejects invalid hop statisti
   assert.ok(view.results.value.every(row => row.error === 'tools.invalidResponse'))
   view.resetResults()
   assert.ok(view.results.value.every(row => !row.error && !row.result))
+})
+
+test('local subscribers and registered local nodes appear once and use direct checks', async t => {
+  const { view, fetchConfig, runTools } = createView(t)
+  const cfg = await fetchConfig()
+  for (const Smartping of [false, true]) {
+    fetchConfig.mock.mockImplementation(async () => ({
+      ...cfg, Name: 'Router', Network: {
+        [cfg.Addr]: { Addr: cfg.Addr, Name: 'alias', Smartping },
+        other: { Addr: '192.0.2.2', Name: 'passive', Smartping: false }
+      }
+    }))
+    await view.loadConfig()
+    assert.equal(view.results.value.length, 1)
+    assert.equal(view.results.value[0]?.name, 'Router')
+    await view.runCheck()
+    assert.equal(runTools.mock.calls.at(-1)?.arguments[0], '')
+  }
+})
+
+test('Ping and MTR send the requested family directly and through the proxy', async t => {
+  const seen: string[] = []
+  const client = await createRequestClientFixture(t, (request, response) => {
+    const url = new URL(request.url!, 'http://127.0.0.1')
+    const proxy = url.searchParams.get('g')
+    const probe = proxy ? new URL(proxy) : url
+    seen.push([proxy ? 'remote' : 'local', probe.pathname, probe.searchParams.get('family'),
+      probe.searchParams.get('t')].join(' '))
+    response.setHeader('Content-Type', 'application/json')
+    response.end(JSON.stringify({ status: 'true', error: '', ip: '192.0.2.10',
+      ping: { SendPk: 5, RevcPk: 5, LossPk: 0, MinDelay: 1, AvgDelay: 1, MaxDelay: 1 },
+      mtr: [{ Host: '192.0.2.10', Send: 1, Loss: 0, Best: 0, Avg: 0, Wrst: 0 }] }))
+  })
+  const { view } = createView(t, client.runTools)
+  await view.loadConfig()
+  view.target.value = 'dual.example'
+  for (const mode of ['ping', 'mtr']) {
+    view.toolType.value = mode
+    const path = mode === 'ping' ? '/api/tools.json' : '/api/mtr.json'
+    for (const family of ['v4', 'v6']) {
+      view.family.value = family
+      await view.runCheck()
+      assert.equal(seen.filter(s => s === `local ${path} ${family} dual.example`).length, 1)
+      assert.equal(seen.filter(s => s === `remote ${path} ${family} dual.example`).length, 5)
+      assert.ok(view.results.value.every(row => family === 'v4' ? row.result : row.error === 'tools.familyMismatch'))
+    }
+  }
 })
