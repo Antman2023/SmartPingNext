@@ -58,7 +58,7 @@
             <div>
               <h2 class="surface-panel__title">{{ $t('mapping.title') }}</h2>
               <p class="surface-panel__description">
-                {{ currentAgentName }} · {{ selectedDate || $t('common.status') }}
+                {{ currentAgentName }} · {{ selectedDate || (hasMappingData ? latestData?.subtext : $t('common.status')) }}
               </p>
             </div>
             <div class="metric-inline">
@@ -124,7 +124,7 @@
             </div>
 
             <div v-else-if="latestData && !hasMappingData" class="empty-state mapping-view__state">
-              <span>{{ $t('mapping.noData') }}</span>
+              <span>{{ latestData.noRecentData ? $t('mapping.noRecentData') : $t('mapping.noData') }}</span>
             </div>
           </div>
         </section>
@@ -469,7 +469,7 @@ const updateChart = (data: ChinaMapData) => {
     backgroundColor: 'transparent',
     title: {
       text: data.text,
-      subtext: data.subtext,
+      subtext: data.noRecentData ? '' : data.subtext,
       left: 'center',
       textStyle: {
         color: textColor,

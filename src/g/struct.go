@@ -64,9 +64,10 @@ type AlertLog struct {
 }
 
 type ChinaMp struct {
-	Text     string              `json:"text"`
-	Subtext  string              `json:"subtext"`
-	Avgdelay map[string][]MapVal `json:"avgdelay"`
+	NoRecentData bool                `json:"noRecentData,omitempty"`
+	Text         string              `json:"text"`
+	Subtext      string              `json:"subtext"`
+	Avgdelay     map[string][]MapVal `json:"avgdelay"`
 }
 
 type MapVal struct {

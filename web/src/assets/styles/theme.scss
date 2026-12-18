@@ -259,6 +259,13 @@ select {
   }
 }
 
+// The picker footer uses zero font size for the space between buttons.
+// Keep the global button reset from passing that size on to the labels.
+.el-picker-panel__footer .el-button {
+  font-size: var(--el-font-size-small, 13px);
+  min-height: 30px;
+}
+
 // Element Plus 深色主题覆盖
 [data-theme='dark'],
 html.dark {
@@ -267,6 +274,11 @@ html.dark {
       radial-gradient(circle at top left, rgba(94, 156, 255, 0.16), transparent 28%),
       radial-gradient(circle at top right, rgba(31, 194, 132, 0.08), transparent 24%),
       linear-gradient(180deg, #07111d, #08111b 40%, #07111d);
+  }
+
+  .el-picker__popper.el-popper .el-popper__arrow::before {
+    background: var(--color-bg-primary);
+    border-color: var(--color-border-light);
   }
 
   // 日期选择器弹窗

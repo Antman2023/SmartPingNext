@@ -2,10 +2,13 @@ package http
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"smartping/src/g"
 	"strings"
+	"time"
 )
 
 func decodeMappingData(raw string) (map[string][]g.MapVal, error) {
@@ -68,4 +71,47 @@ func decodeMappingDataContext(ctx context.Context, raw string) (map[string][]g.M
 		return nil, err
 	}
 	return normalized, nil
+}
+
+var errInvalidMapping = errors.New("invalid mapping data")
+
+// Each key is an indexed minute of node-local time. Walk backwards from
+// the current minute, including a sample exactly five minutes old. An
+// explicit timestamp must never silently return a different minute.
+func readMappingSnapshot(ctx context.Context, db *sql.DB, now time.Time, key string, historical bool) (g.ChinaMp, error) {
+	result := g.ChinaMp{Subtext: key, Avgdelay: emptyMappingData()}
+	var invalid error
+	for age := 0; age <= 5; age++ {
+		if age > 0 {
+			if historical {
+				break
+			}
+			key = now.Add(-time.Duration(age) * time.Minute).Format("2006-01-02 15:04")
+		}
+		var raw string
+		err := db.QueryRowContext(ctx, "select mapjson from mappinglog where logtime = ?", key).Scan(&raw)
+		if err == sql.ErrNoRows {
+			continue
+		}
+		if err != nil {
+			return result, err
+		}
+		values, err := decodeMappingDataContext(ctx, raw)
+		if ctx.Err() != nil {
+			return result, ctx.Err()
+		}
+		if err != nil {
+			invalid = fmt.Errorf("%w at %s: %v", errInvalidMapping, key, err)
+			continue
+		}
+		for _, points := range values {
+			if len(points) > 0 {
+				result.Subtext = key
+				result.Avgdelay = values
+				return result, nil
+			}
+		}
+	}
+	result.NoRecentData = !historical
+	return result, invalid
 }

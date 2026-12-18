@@ -372,7 +372,7 @@ func resolveMappingDataKey(values url.Values, now time.Time, location *time.Loca
 	if location == nil {
 		location = time.Local
 	}
-	defaultKey := now.In(location).Add(-time.Minute).Format("2006-01-02 15:04")
+	defaultKey := now.In(location).Format("2006-01-02 15:04")
 	raw, exists := values["d"]
 	if !exists {
 		return defaultKey, nil

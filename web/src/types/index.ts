@@ -99,6 +99,7 @@ export interface MapVal {
 }
 
 export interface ChinaMapData {
+  noRecentData?: boolean
   text: string
   subtext: string
   avgdelay: {

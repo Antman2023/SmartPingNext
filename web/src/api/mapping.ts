@@ -7,6 +7,7 @@ const isMappingData = (value: unknown): value is ChinaMapData => {
   if (typeof value !== 'object' || value === null) return false
   const data = value as Record<string, unknown>
   if (
+    (data.noRecentData !== undefined && typeof data.noRecentData !== 'boolean') ||
     typeof data.text !== 'string' ||
     !isMinuteLabel(data.subtext) ||
     typeof data.avgdelay !== 'object' ||

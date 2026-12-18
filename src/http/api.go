@@ -325,40 +325,29 @@ func configApiRoutes(mux *http.ServeMux) {
 			return
 		}
 		form := r.URL.Query()
-		dataKey, err := resolveMappingDataKey(form, time.Now(), g.LocalTimezone)
+		now := time.Now()
+		if g.LocalTimezone != nil {
+			now = now.In(g.LocalTimezone)
+		}
+		dataKey, err := resolveMappingDataKey(form, now, now.Location())
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusNotAcceptable)
 			return
 		}
-		type Mapjson struct {
-			Mapjson string
-		}
-		chinaMp := g.ChinaMp{}
-		chinaMp.Text = g.ConfigMetadataSnapshot().Name
-		chinaMp.Subtext = dataKey
-		chinaMp.Avgdelay = emptyMappingData()
-		querySql := "select mapjson from mappinglog where logtime = ?"
-		mapRow := new(Mapjson)
-		err = g.Db.QueryRowContext(r.Context(), querySql, dataKey).Scan(&mapRow.Mapjson)
-		logrus.Debug("[func:/api/mapping.json] Query ", querySql)
+		chinaMp, err := readMappingSnapshot(r.Context(), g.Db, now, dataKey, form.Has("d"))
 		if err != nil {
-			if err != sql.ErrNoRows {
-				logrus.Error("[func:/api/mapping.json] Query ", err)
-				http.Error(w, "Query mapping data failed", http.StatusInternalServerError)
-				return
-			}
-		} else {
-			chinaMp.Avgdelay, err = decodeMappingDataContext(r.Context(), mapRow.Mapjson)
-			if err != nil {
-				if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-					http.Error(w, err.Error(), http.StatusInternalServerError)
-					return
-				}
-				logrus.Error("[/api/mapping.json] Json", err)
+			logrus.Error("[/api/mapping.json] ", err)
+			switch {
+			case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+			case errors.Is(err, errInvalidMapping):
 				http.Error(w, "Invalid mapping data", http.StatusInternalServerError)
-				return
+			default:
+				http.Error(w, "Query mapping data failed", http.StatusInternalServerError)
 			}
+			return
 		}
+		chinaMp.Text = g.ConfigMetadataSnapshot().Name
 		w.Header().Set("Content-Type", "application/json")
 		renderJSONContext(r.Context(), w, chinaMp)
 	})

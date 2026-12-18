@@ -77,7 +77,7 @@ Open the gear in the top right and choose **Standard** or **Compact** under **In
 
 | Task | Suggested settings |
 | --- | --- |
-| Everyday monitoring | The default is 12. Choose 10, 12, 16, 20, 24, 30, 36, 40, 48, 50 or 96 targets per page |
+| Everyday monitoring | The default is **Auto**. For a fixed page size, choose 10, 12, 16, 20, 24, 30, 36, 40, 48, 50 or 96 targets per page |
 | Fit the window | Choose **Auto** to fit complete rows. The page size adjusts as you resize the window, toggle the sidebar or switch compact mode |
 | Compare charts side by side | Try 16 per page. With **Compact** and 24 per page, a 1708 × 1311 viewport can fit four columns and six rows. Zoom and available space affect the layout |
 | Scroll through matches | Choose **All**. When the page contains more than 48 targets, only charts near the viewport render |
@@ -119,6 +119,8 @@ These two entries in `Network` let A and B probe each other over both protocols.
 ### Latency map
 
 Open a province in Settings, enter a network name such as `CN2` or `CERNET`, select **Add network** and enter one IPv4 or IPv6 address per line. Use the same name across provinces to show them together. Custom keys take the form `line:CN2`. The three built-in keys stay unchanged.
+
+The live map shows the latest usable sample from the last five minutes with its actual timestamp. If no recent sample is available, the map displays a notice. Historical queries use only the selected minute.
 
 The map defaults to **All networks**. Each province is colored by the lowest average latency among its networks. Hover for per-network averages, select a province for a persistent comparison, or switch to one network. The source list includes the local node. The browser remembers the protocol, network and province.
 
