@@ -32,6 +32,7 @@ var proxyTargetRules = map[string]proxyQueryRule{
 	"/api/alert.json":    newProxyQueryRule(nil, []string{"date"}),
 	"/api/mapping.json":  newProxyQueryRule(nil, []string{"d"}),
 	"/api/ping.json":     newProxyQueryRule([]string{"ip"}, []string{"starttime", "endtime"}),
+	"/api/mtr.json":      newProxyQueryRule([]string{"t"}, nil),
 	"/api/tools.json":    newProxyQueryRule([]string{"t"}, nil),
 }
 

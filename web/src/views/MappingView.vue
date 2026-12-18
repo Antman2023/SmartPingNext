@@ -75,11 +75,12 @@
             </select>
             <label>{{ $t('common.networkLine') }}
               <select class="ip-select" :value="activeLine" @change="selectedLine = ($event.target as HTMLSelectElement).value">
+                <option v-if="lines.length" value="all">{{ $t('mapping.allLines') }}</option>
                 <option v-for="line in lines" :key="line" :value="line">{{ lineLabel(line) }}</option>
               </select>
             </label>
             <label v-if="provinces.length">{{ $t('common.compareProvince') }}
-              <select v-model="province" class="ip-select">
+              <select :value="provinces.includes(province) ? province : ''" class="ip-select" @change="province = ($event.target as HTMLSelectElement).value">
                 <option value="">—</option>
                 <option v-for="name in provinces" :key="name" :value="name">{{ name }}</option>
               </select>
@@ -156,7 +157,7 @@
                 <div class="list-row__text">
                   <span class="list-row__title" :title="displayName(agent.name)">{{ displayName(agent.name) }}</span>
                   <span class="list-row__caption">
-                    {{ addressFor(agent.addr, agent.alternate, family) || agent.addr }}<template v-if="agent.cloudLocal"> · {{ $t('config.cloudConfig') }}</template>
+                    {{ addressFor(agent.addr, agent.alternate, family) || agent.addr }}<template v-if="agent.addr === config?.Addr"> · {{ $t('mapping.local') }}</template><template v-if="agent.cloudLocal"> · {{ $t('config.cloudConfig') }}</template>
                   </span>
                 </div>
               </div>
@@ -185,7 +186,7 @@ import { getMapping, getProxyMapping } from '@/api/mapping'
 import { useSidebarStore } from '@/stores/sidebar'
 import { useThemeStore } from '@/stores/theme'
 import { displayName, formatTime } from '@/utils/format'
-import { formatMappingTooltip } from '@/utils/chartTooltip'
+import { escapeTooltipText, formatMappingTooltip } from '@/utils/chartTooltip'
 import { downloadChartImage } from '@/utils/chartExport'
 import { debounce } from '@/utils/debounce'
 import type { ChinaMapData, Config } from '@/types'
@@ -226,14 +227,35 @@ const currentAgentName = computed(() => {
   const matched = agents.value.find((agent) => agent.addr === currentAgent.value)
   return matched ? displayName(matched.name) : currentAgent.value
 })
-const family = ref('')
-const selectedLine = ref('')
-const province = ref('')
+const filterKey = 'smartping.mapping.filters'
+function loadFilters() {
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(filterKey) || '{}')
+    return {
+      family: ['v4', 'v6'].includes(saved.family) ? String(saved.family) : '',
+      line: typeof saved.line === 'string' ? saved.line : 'all',
+      province: typeof saved.province === 'string' ? saved.province : ''
+    }
+  } catch {
+    return { family: '', line: 'all', province: '' }
+  }
+}
+const savedFilters = loadFilters()
+const family = ref(savedFilters.family)
+const selectedLine = ref<string>(savedFilters.line)
+const province = ref<string>(savedFilters.province)
+watch([family, selectedLine, province], ([family, line, province]) => {
+  try {
+    window.localStorage.setItem(filterKey, JSON.stringify({ family, line, province }))
+  } catch {
+    // Filters still work when browser storage is unavailable.
+  }
+})
 const visibleAgents = computed(() => agents.value.filter(agent =>
   agent.addr === config.value?.Addr || addressFor(agent.addr, agent.alternate, family.value)))
 const lineLabel = (key: string) => {
   const names: Record<string, string> = {
-    ctcc: t('mapping.telecom'), cucc: t('mapping.unicom'), cmcc: t('mapping.mobile')
+    all: t('mapping.allLines'), ctcc: t('mapping.telecom'), cucc: t('mapping.unicom'), cmcc: t('mapping.mobile')
   }
   return key.startsWith('line:') ? key.slice(5) : names[key] || key
 }
@@ -245,12 +267,24 @@ const lines = computed(() => {
     .map(key => key.slice(prefix.value.length)).sort()
   return ['ctcc', 'cucc', 'cmcc', ...custom].filter(key => points(key).length)
 })
-const activeLine = computed(() => lines.value.includes(selectedLine.value)
-  ? selectedLine.value : lines.value[0] || '')
+const activeLine = computed(() => {
+  if (!lines.value.length) return ''
+  if (lines.value.includes(selectedLine.value)) return selectedLine.value
+  return selectedLine.value === 'all' ? 'all' : lines.value[0]!
+})
+const fastest = computed(() => {
+  const minima = new Map<string, number>()
+  for (const line of lines.value) {
+    for (const { name, value } of points(line)) {
+      minima.set(name, Math.min(minima.get(name) ?? Infinity, value))
+    }
+  }
+  return Array.from(minima, ([name, value]) => ({ name, value }))
+})
 const provinces = computed(() => Array.from(new Set(lines.value.flatMap(line =>
   points(line).map(point => point.name)))).sort())
-const comparison = (line: string) => {
-  const value = points(line).find(point => point.name === province.value)?.value
+const comparison = (line: string, name = province.value) => {
+  const value = points(line).find(point => point.name === name)?.value
   return value === undefined ? '—' : value.toFixed(2) + ' ms'
 }
 const hasMappingData = computed(() => !!activeLine.value)
@@ -286,8 +320,14 @@ const loadConfig = async () => {
     currentBaseUrl.value = ''
 
     agents.value = Object.values(cfg.Network)
-      .filter((node) => node.Smartping)
+      .filter((node) => node.Smartping || node.Addr === cfg.Addr)
       .map(node => createMonitorAgent(cfg, node))
+
+    if (!agents.value.some(agent => agent.addr === cfg.Addr)) {
+      agents.value.push({
+        addr: cfg.Addr, name: cfg.Name || cfg.Addr, cloudLocal: cfg.Mode?.Type === 'cloud', loading: false
+      })
+    }
 
     await requestMappingData()
   } catch (error) {
@@ -442,7 +482,15 @@ const updateChart = (data: ChinaMapData) => {
     },
     tooltip: {
       trigger: 'item',
-      formatter: (params) => formatMappingTooltip(Array.isArray(params) ? params[0] ?? {} : params)
+      confine: true,
+      formatter: (params) => {
+        const item = Array.isArray(params) ? params[0] : params
+        if (!item || activeLine.value !== 'all') return formatMappingTooltip(item ?? {})
+        const heading = formatMappingTooltip({ ...item, seriesName: t('mapping.fastest') })
+        return [heading, ...lines.value.map(line =>
+          escapeTooltipText(lineLabel(line)) + ': ' + comparison(line, item.name)
+        )].join('<br/>')
+      }
     },
     visualMap: {
       min: 0,
@@ -466,7 +514,7 @@ const updateChart = (data: ChinaMapData) => {
       name: lineLabel(activeLine.value),
       type: 'map',
       map: 'china',
-      data: data.avgdelay[prefix.value + activeLine.value] ?? [],
+      data: activeLine.value === 'all' ? fastest.value : data.avgdelay[prefix.value + activeLine.value] ?? [],
       emphasis: { label: { color: '#ffffff' } }
     }]
   }
