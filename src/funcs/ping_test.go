@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"smartping/src/g"
+	"smartping/src/nettools"
 	"testing"
 	"time"
 )
@@ -375,5 +376,17 @@ func TestPingProbeStartPreservesSpacingAfterDelayedRound(t *testing.T) {
 	futureRound := now.Add(2 * time.Second)
 	if start := pingProbeStart(futureRound, 100*time.Millisecond, now); !start.Equal(futureRound.Add(100 * time.Millisecond)) {
 		t.Fatalf("future probe starts at %v, want %v", start, futureRound.Add(100*time.Millisecond))
+	}
+}
+
+func TestPingFailuresSeparateLocalErrorsFromReplyTimeouts(t *testing.T) {
+	var failures pingFailures
+	first := errors.New("write failed")
+	for _, err := range []error{nettools.ErrPingTimeout, nettools.ErrPingTimeout,
+		fmt.Errorf("probe: %w", nettools.ErrPingUnreachable), nettools.ErrPingNotReached, first, errors.New("socket closed")} {
+		failures.record(err)
+	}
+	if failures.timeouts != 2 || failures.unreachable != 1 || failures.notReached != 1 || failures.local != 2 || failures.firstLocal != first {
+		t.Fatalf("incorrect failure breakdown: %+v", failures)
 	}
 }

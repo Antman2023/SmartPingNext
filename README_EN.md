@@ -90,6 +90,16 @@ Switching probes keeps the list and addresses configured on the server you opene
 
 In Settings, drag the handle beside a node number, use the number menu to move a node or sort by name or IP. Save with the configuration password. Nodes appear in ascending order of the optional positive integer `Network[address].Order`, followed by unranked nodes. Reset removes ranks. Display order leaves the `Ping` array and topology rules intact. Forward monitoring, reverse monitoring and Ping target selection group addresses by node, with IPv4 before IPv6 even when IPv6 is primary. Existing selections need no changes.
 
+### Investigating IPv4 loss on the dashboard
+
+For a scheduled Ping round with failures, search the probe's `logs/info.log` for `[ping-round]` and the minute on the chart. The chart still reports the fraction of failed checks, which can include local errors.
+
+- `timeouts` counts missing matching replies before the deadline. `unreachable` and `not_reached` distinguish unreachable destinations from non-final responses.
+- `local_errors` includes socket and send errors. Check `first_local_error` for details. DNS failures appear separately as `resolve_error`.
+- To compare packets, temporarily set `SMARTPING_LOG_LEVEL=debug`, restart the probe and look for `[ping-probe]` in `logs/debug.log`. Compare target, time, ICMP `id` and `seq` on the same side of NAT, which may rewrite identifiers. Restore the default log level afterwards and redact sensitive addresses before sharing logs.
+
+IPv4 probes reuse an ICMP identifier until the sequence wraps to reduce potential connection tracking overhead. IPv6 behavior is unchanged.
+
 ## Dual-stack nodes and custom networks
 
 ### Two addresses on one server
