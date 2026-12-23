@@ -377,7 +377,7 @@ func (p *icmpPool) sendICMPContext(ctx context.Context, id, seq, ttl int, msg []
 	if err != nil {
 		var networkError net.Error
 		if ctx.Err() == nil && errors.As(err, &networkError) && networkError.Timeout() {
-			return ICMP{Timeout: true}
+			return ICMP{Timeout: true, writeTimeout: true}
 		}
 		return ICMP{Error: err}
 	}

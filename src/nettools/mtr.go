@@ -61,8 +61,7 @@ func RunMtrContext(ctx context.Context, Addr string, maxrtt time.Duration, maxtt
 }
 
 func sendMtrProbeContext(ctx context.Context, dest net.Addr, maxrtt time.Duration, ttl int) ICMP {
-	id := randomUint16()
-	seq := nextICMPSequence()
+	id, seq := poolFor(dest).nextEchoKey()
 	res := pkg{
 		maxrtt: maxrtt,
 		id:     id,

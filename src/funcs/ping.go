@@ -2,6 +2,7 @@ package funcs
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"smartping/src/g"
 	"smartping/src/nettools"
@@ -197,6 +198,29 @@ func runPingRoundContext(ctx context.Context, roundTime time.Time) {
 	wg.Wait()
 }
 
+// Keep the existing failed-probe metric for history and alert thresholds.
+// The diagnostic breakdown distinguishes local errors from missing replies.
+type pingFailures struct {
+	timeouts, unreachable, notReached, local int
+	firstLocal                               error
+}
+
+func (f *pingFailures) record(err error) {
+	switch {
+	case errors.Is(err, nettools.ErrPingTimeout):
+		f.timeouts++
+	case errors.Is(err, nettools.ErrPingUnreachable):
+		f.unreachable++
+	case errors.Is(err, nettools.ErrPingNotReached):
+		f.notReached++
+	default:
+		f.local++
+		if f.firstLocal == nil {
+			f.firstLocal = err
+		}
+	}
+}
+
 // ping main function
 func PingTask(t g.NetworkMember, pingCount int, pingInterval time.Duration, pingTimeout time.Duration, targetOffset time.Duration, roundTime time.Time, logtime string, wg *sync.WaitGroup) {
 	PingTaskContext(context.Background(), t, pingCount, pingInterval, pingTimeout, targetOffset, roundTime, logtime, wg)
@@ -213,6 +237,7 @@ func PingTaskContext(ctx context.Context, t g.NetworkMember, pingCount int, ping
 	// Keep the probe interval instead of sending overdue probes in a burst.
 	roundStart := pingProbeStart(roundTime, targetOffset, time.Now())
 	if err == nil {
+		var failures pingFailures
 		probeErr := runScheduledPingProbesContext(ctx, pingCount, pingInterval, roundStart, func(i int) {
 			delay, pingErr := nettools.RunPingContext(ctx, ipaddr, pingTimeout, 64, i)
 			if ctx.Err() != nil {
@@ -227,9 +252,8 @@ func PingTaskContext(ctx context.Context, t g.NetworkMember, pingCount int, ping
 					stat.MinDelay = delay
 				}
 				stat.RevcPk = stat.RevcPk + 1
-				logrus.Debug("[func:StartPing IcmpPing] ID:", i, " IP:", t.Addr)
 			} else {
-				logrus.Debug("[func:StartPing IcmpPing] ID:", i, " IP:", t.Addr, "| err:", pingErr)
+				failures.record(pingErr)
 			}
 			stat.SendPk = stat.SendPk + 1
 			stat.UpdateLoss()
@@ -244,7 +268,11 @@ func PingTaskContext(ctx context.Context, t g.NetworkMember, pingCount int, ping
 			stat.AvgDelay = 0.0
 			stat.MinDelay = 0.0
 		}
-		logrus.Debug("[func:IcmpPing] Finish Addr:", t.Addr, " MaxDelay:", stat.MaxDelay, " MinDelay:", stat.MinDelay, " AvgDelay:", stat.AvgDelay, " Revc:", stat.RevcPk, " LossPK:", stat.LossPk)
+		if stat.SendPk != stat.RevcPk {
+			logrus.Infof("[ping-round] minute=%s target=%s attempts=%d replies=%d timeouts=%d unreachable=%d not_reached=%d local_errors=%d first_local_error=%v",
+				logtime, ipaddr, stat.SendPk, stat.RevcPk, failures.timeouts, failures.unreachable,
+				failures.notReached, failures.local, failures.firstLocal)
+		}
 	} else {
 		stat.AvgDelay = 0.00
 		stat.MinDelay = 0.00
@@ -252,7 +280,9 @@ func PingTaskContext(ctx context.Context, t g.NetworkMember, pingCount int, ping
 		stat.SendPk = 0
 		stat.RevcPk = 0
 		stat.LossPk = 100
-		logrus.Debug("[func:IcmpPing] Finish Addr:", t.Addr, " Unable to resolve destination host")
+		if ctx.Err() == nil {
+			logrus.Infof("[ping-round] minute=%s target=%s resolve_error=%v", logtime, t.Addr, err)
+		}
 	}
 	if ctx.Err() != nil {
 		return
